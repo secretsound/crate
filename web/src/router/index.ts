@@ -1,0 +1,120 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import * as api from '@/api'
+import { ApiError } from '@/api'
+import { queryClient } from '@/queries/client'
+import { qk } from '@/queries/keys'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    public?: boolean
+    title?: string
+    /** Browse location kind for BrowsePage. */
+    location?: 'all' | 'inbox' | 'folder'
+  }
+}
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    component: () => import('@/components/layout/AppShell.vue'),
+    children: [
+      { path: '', name: 'home', component: () => import('@/pages/HomePage.vue'), meta: { title: 'nav.home' } },
+      {
+        path: 'inbox',
+        name: 'inbox',
+        component: () => import('@/pages/BrowsePage.vue'),
+        meta: { title: 'nav.inbox', location: 'inbox' },
+      },
+      {
+        path: 'documents',
+        name: 'documents',
+        component: () => import('@/pages/BrowsePage.vue'),
+        meta: { title: 'nav.allDocuments', location: 'all' },
+      },
+      {
+        path: 'folders/:folderId?',
+        name: 'folders',
+        component: () => import('@/pages/BrowsePage.vue'),
+        meta: { title: 'nav.folders', location: 'folder' },
+      },
+      {
+        path: 'documents/:id',
+        name: 'document',
+        component: () => import('@/pages/DocumentPage.vue'),
+      },
+      { path: 'search', name: 'search', component: () => import('@/pages/SearchPage.vue'), meta: { title: 'nav.search' } },
+      { path: 'tags', name: 'tags', component: () => import('@/pages/TagsPage.vue'), meta: { title: 'nav.tags' } },
+      {
+        path: 'correspondents',
+        name: 'correspondents',
+        component: () => import('@/pages/CorrespondentsPage.vue'),
+        meta: { title: 'nav.correspondents' },
+      },
+      {
+        path: 'kinds',
+        name: 'kinds',
+        component: () => import('@/pages/DocumentTypesPage.vue'),
+        meta: { title: 'nav.documentTypes' },
+      },
+      { path: 'trash', name: 'trash', component: () => import('@/pages/TrashPage.vue'), meta: { title: 'nav.trash' } },
+      {
+        path: 'settings',
+        name: 'settings',
+        component: () => import('@/pages/SettingsPage.vue'),
+        meta: { title: 'nav.settings' },
+      },
+      { path: 'share', name: 'share', component: () => import('@/pages/SharePage.vue'), meta: { title: 'share.title' } },
+      {
+        path: ':pathMatch(.*)*',
+        name: 'not-found',
+        component: () => import('@/pages/NotFoundPage.vue'),
+        meta: { title: 'notFound.title' },
+      },
+    ],
+  },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/pages/LoginPage.vue'),
+    meta: { public: true, title: 'auth.signIn' },
+  },
+  {
+    path: '/setup',
+    name: 'setup',
+    component: () => import('@/pages/SetupPage.vue'),
+    meta: { public: true, title: 'setup.welcomeTitle' },
+  },
+]
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior(to, _from, saved) {
+    if (saved) return saved
+    if (to.hash) return { el: to.hash }
+    return { top: 0 }
+  },
+})
+
+router.beforeEach(async (to) => {
+  let needsSetup = false
+  try {
+    const status = await queryClient.fetchQuery({ queryKey: qk.setupStatus, queryFn: api.setup.status, staleTime: Infinity })
+    needsSetup = status.needsSetup
+  } catch {
+    // server unreachable: fall through and let pages show errors
+  }
+  if (needsSetup) return to.name === 'setup' ? true : { name: 'setup' }
+  if (to.name === 'setup') return { name: 'home' }
+
+  if (to.meta.public) return true
+  try {
+    await queryClient.fetchQuery({ queryKey: qk.me, queryFn: api.auth.me, staleTime: 5 * 60_000 })
+    return true
+  } catch (err) {
+    if (err instanceof ApiError && err.isUnauthorized) {
+      return { name: 'login', query: to.fullPath !== '/' ? { redirect: to.fullPath } : {} }
+    }
+    return true
+  }
+})
