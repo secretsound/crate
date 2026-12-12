@@ -5,6 +5,13 @@ paperless-ngx. You upload or scan documents, and Crate OCRs them, makes them
 searchable, and helps you organize them with folders, tags, correspondents and
 document types.
 
+![Crate home screen: stats, recently added documents and the inbox](web/docs/screenshots/home.png)
+
+<p align="center">
+  <img src="web/docs/screenshots/search.png" alt="Search with highlighted matches and facets" width="49%">
+  <img src="web/docs/screenshots/document-dark.png" alt="Document viewer in dark mode" width="49%">
+</p>
+
 - **One container, one volume.** No required environment variables. A setup
   wizard in the browser creates the first admin.
 - **SQLite by default, Postgres if you want it.** Full-text search works on both
@@ -28,6 +35,13 @@ docker compose up -d
 ```
 
 Then open <http://localhost:8080> and create your admin account.
+
+No image is published yet. To build and run it from a checkout instead:
+
+```sh
+make docker   # builds ghcr.io/crate-docs/crate:dev (UI, OCR and all tools included)
+docker run -d --name crate -p 8080:8080 -v crate-data:/data ghcr.io/crate-docs/crate:dev
+```
 
 - Data lives in `./data`: the database, `originals/`, `archive/`, `thumbnails/`
   and `consume/`.
@@ -55,6 +69,10 @@ variables:
 | `CRATE_MAX_UPLOAD_MB` | `1024` | Maximum upload request size |
 | `CRATE_LOG_LEVEL` / `CRATE_LOG_FORMAT` | `info` / `text` | Logging (`json` for log shippers) |
 
+With `CRATE_BASE_PATH=/crate` the UI, API and PWA all live under
+`http://host/crate/`; point your reverse proxy at Crate without stripping the
+prefix.
+
 OCR language and mode can also be changed at runtime in the settings
 (`ocrLanguages`, `ocrMode`: `skip`, `redo`, `force` or `off`).
 
@@ -63,7 +81,12 @@ OCR language and mode can also be changed at runtime in the settings
 The REST API lives under `/api/v1`. It accepts a session cookie (from the web
 UI) or an API token: create one with `POST /api/v1/auth/tokens` and send it as
 `Authorization: Bearer crate_...`. Cookie-authenticated write requests must
-include the header `X-Requested-With: crate`.
+include the header `X-Requested-With: crate`. API tokens can also be created
+and revoked under **Settings → API tokens**.
+
+`GET /api/v1/documents` filters with `folderId`, `unfiled=true` (no folder),
+`inbox=true` (no folder and no tags, the same rule as the dashboard's inbox
+count), `tagId`, `correspondentId`, `documentTypeId` and `status`.
 
 ## Development
 
@@ -77,8 +100,14 @@ Crate runs without them and logs which features are degraded. The
 # Backend on :8080, data in ./data
 make dev
 
-# Frontend dev server (proxies the API)
+# Frontend dev server on :5173 (proxies /api to :8080); open http://localhost:5173
 cd web && deno install && deno task dev
+
+# Or the UI alone against an in-browser mock API (no backend needed)
+cd web && VITE_MOCK=1 deno task dev
+
+# Frontend checks
+cd web && deno task check && deno task test && deno task build
 
 # Tests (SQLite); `make test-pg` also runs them against Postgres in Docker
 make test
