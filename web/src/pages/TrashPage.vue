@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { RotateCcw, Trash2 } from '@lucide/vue'
+import { RotateCcw, Trash2, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import Button from '@/components/ui/Button.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
+import Tip from '@/components/ui/Tip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import DocumentThumb from '@/components/documents/DocumentThumb.vue'
 import { useDocLookups } from '@/components/documents/useDocLookups'
 import { useTrash } from '@/queries'
-import { restoreDocuments } from '@/composables/useDocumentActions'
+import { purgeDocuments, restoreDocuments } from '@/composables/useDocumentActions'
 import { formatBytes, formatDate } from '@/lib/format'
 
 const { t, locale } = useI18n()
@@ -19,12 +20,19 @@ function restoreAll() {
   const ids = trash.data.value?.map((d) => d.id) ?? []
   if (ids.length) void restoreDocuments(ids)
 }
+
+function emptyAll() {
+  purgeDocuments(trash.data.value?.map((d) => d.id) ?? [], true)
+}
 </script>
 
 <template>
   <div class="mx-auto w-full max-w-4xl px-4 py-6 md:px-8 md:py-8">
     <PageHeader :title="t('trash.title')" :subtitle="t('trash.subtitle')">
-      <Button v-if="trash.data.value?.length" variant="outline" @click="restoreAll"><RotateCcw /> {{ t('trash.restoreAll') }}</Button>
+      <template v-if="trash.data.value?.length">
+        <Button variant="destructive-ghost" @click="emptyAll"><Trash2 /> {{ t('trash.emptyTrash') }}</Button>
+        <Button variant="outline" @click="restoreAll"><RotateCcw /> {{ t('trash.restoreAll') }}</Button>
+      </template>
     </PageHeader>
 
     <div v-if="trash.isPending.value" class="overflow-hidden rounded-xl border border-border">
@@ -54,6 +62,9 @@ function restoreAll() {
           </div>
         </div>
         <Button variant="outline" size="sm" @click="restoreDocuments([doc.id])"><RotateCcw /> {{ t('actions.restore') }}</Button>
+        <Tip :content="t('trash.deleteForever')">
+          <Button variant="destructive-ghost" size="icon-sm" :aria-label="t('trash.deleteForever')" @click="purgeDocuments([doc.id])"><X /></Button>
+        </Tip>
       </li>
     </TransitionGroup>
   </div>

@@ -1,12 +1,12 @@
 /// <reference types="vitest/config" />
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
-import { defineConfig, loadEnv, type PluginOption } from 'vite'
+import { defineConfig, loadEnv, type PluginOption, type UserConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig(async ({ command, mode }) => {
+export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
   const env = loadEnv(mode, process.cwd(), '')
   const mock = env.VITE_MOCK === '1' || env.VITE_MOCK === 'true'
   if (mock && command === 'build') throw new Error('VITE_MOCK is for the dev server only; unset it to build')

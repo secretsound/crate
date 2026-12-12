@@ -17,4 +17,6 @@ export const qk = {
   search: (params: SearchParams) => ['search', params] as const,
   searchAll: ['search'] as const,
   systemStatus: ['system-status'] as const,
+  tokens: ['api-tokens'] as const,
+  users: ['users'] as const,
 }

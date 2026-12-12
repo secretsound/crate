@@ -1,6 +1,9 @@
 import { apiUrl, http } from './client'
 import type {
+  ApiToken,
   BulkRequest,
+  CreatedApiToken,
+  CreateUserRequest,
   Correspondent,
   Document,
   DocumentList,
@@ -38,6 +41,19 @@ export const auth = {
   login: (body: LoginRequest) => http.post<User>('/auth/login', body, { silent401: true }),
   logout: () => http.post<void>('/auth/logout'),
   me: () => http.get<User>('/auth/me', { silent401: true }),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    http.post<void>('/auth/password', body, { silent401: true }),
+}
+
+export const tokens = {
+  list: () => http.get<Items<ApiToken>>('/auth/tokens'),
+  create: (body: { name: string; expiresInDays?: number }) => http.post<CreatedApiToken>('/auth/tokens', body),
+  remove: (id: ID) => http.delete(`/auth/tokens/${enc(id)}`),
+}
+
+export const users = {
+  list: () => http.get<Items<User>>('/users'),
+  create: (body: CreateUserRequest) => http.post<User>('/users', body),
 }
 
 export const documents = {
@@ -50,6 +66,8 @@ export const documents = {
   bulk: (body: BulkRequest) => http.post<{ updated: number }>('/documents/bulk', body),
   content: (id: ID) => http.get<{ text: string }>(`/documents/${enc(id)}/content`),
   trash: () => http.get<Items<Document>>('/trash'),
+  purge: (id: ID) => http.delete(`/trash/${enc(id)}`),
+  emptyTrash: () => http.delete('/trash'),
   thumbnailUrl: (id: ID, version?: string) => apiUrl(`/documents/${enc(id)}/thumbnail`, { v: version }),
   previewUrl: (id: ID) => apiUrl(`/documents/${enc(id)}/preview`),
   downloadUrl: (id: ID, original = false) => apiUrl(`/documents/${enc(id)}/download`, { original }),

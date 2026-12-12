@@ -23,6 +23,23 @@ export interface SetupRequest {
   email?: string
 }
 
+export interface CreateUserRequest extends SetupRequest {
+  role?: Role
+}
+
+export interface ApiToken {
+  id: ID
+  name: string
+  /** First characters of the token, for recognizing it later. */
+  prefix: string
+  createdAt: string
+  lastUsedAt: string | null
+  expiresAt: string | null
+}
+
+/** Returned once on creation; `token` is never shown again. */
+export type CreatedApiToken = ApiToken & { token: string }
+
 export interface LoginRequest {
   username: string
   password: string

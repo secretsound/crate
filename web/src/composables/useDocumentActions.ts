@@ -1,7 +1,7 @@
 import * as api from '@/api'
 import type { Document, DocumentPatch, Folder, ID } from '@/api'
 import { i18n } from '@/i18n'
-import { notifyError, notifyUndo, notify } from '@/lib/notify'
+import { deferredDelete, notifyError, notifyUndo, notify } from '@/lib/notify'
 import { queryClient as qc } from '@/queries/client'
 import { qk } from '@/queries/keys'
 import {
@@ -100,6 +100,26 @@ export async function restoreDocuments(ids: ID[], announce = true) {
   } finally {
     void invalidateDocumentData(qc)
   }
+}
+
+/** Permanently deletes trashed documents, after an undo window. */
+export function purgeDocuments(ids: ID[], all = false) {
+  if (!ids.length) return
+  const previous = qc.getQueryData<{ items: Document[] }>(qk.trash)
+  deferredDelete({
+    message: t('toasts.purged', { count: ids.length }, ids.length),
+    ids,
+    hide: () =>
+      qc.setQueryData<{ items: Document[] }>(qk.trash, (old) =>
+        old ? { items: old.items.filter((d) => !ids.includes(d.id)) } : old,
+      ),
+    restore: () => qc.setQueryData(qk.trash, previous),
+    commit: async () => {
+      if (all) await api.documents.emptyTrash()
+      else await Promise.all(ids.map((id) => api.documents.purge(id)))
+      void qc.invalidateQueries({ queryKey: qk.stats })
+    },
+  })
 }
 
 export function addTags(ids: ID[], tagIds: ID[]) {

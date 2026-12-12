@@ -7,6 +7,9 @@ import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import PasswordSection from '@/components/settings/PasswordSection.vue'
+import TokensSection from '@/components/settings/TokensSection.vue'
+import UsersSection from '@/components/settings/UsersSection.vue'
 import { useMe, useSystemStatus } from '@/queries'
 import { ACCENTS, ACCENT_SWATCH } from '@/lib/palette'
 import { formatDate } from '@/lib/format'
@@ -125,6 +128,10 @@ const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
           {{ t('settings.memberSince') }} {{ formatDate(me.data.value.createdAt, locale) }}
         </p>
       </section>
+
+      <PasswordSection />
+      <TokensSection />
+      <UsersSection v-if="isAdmin" />
 
       <!-- System -->
       <section class="rounded-xl border border-border bg-card p-5 shadow-xs" aria-labelledby="s-system">

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type {
+  ApiToken,
   BulkAction,
   DocumentSort,
   DocumentStatus,
@@ -721,6 +722,45 @@ route('POST', '/auth/logout', () => {
   return noContent()
 }, true)
 route('GET', '/auth/me', () => json(db.session))
+route('POST', '/auth/password', async (req) => {
+  const body = await readJson(req)
+  if (typeof body.newPassword !== 'string' || body.newPassword.length < 8) throw bad('password must be at least 8 characters')
+  return noContent()
+})
+
+// API tokens and users live only for the dev session.
+const mockTokens: ApiToken[] = []
+route('GET', '/auth/tokens', () => json({ items: mockTokens }))
+route('POST', '/auth/tokens', async (req) => {
+  const name = String((await readJson(req)).name ?? '').trim()
+  if (!name) throw bad('name is required')
+  const token = `crate_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
+  const t: ApiToken = { id: `tok_${++db.seq.id}`, name, prefix: token.slice(0, 12), createdAt: now(), lastUsedAt: null, expiresAt: null }
+  mockTokens.push(t)
+  return json({ ...t, token }, 201)
+})
+route('DELETE', '/auth/tokens/:id', (_req, _url, [id]) => {
+  const i = mockTokens.findIndex((t) => t.id === id)
+  if (i >= 0) mockTokens.splice(i, 1)
+  return noContent()
+})
+route('GET', '/users', () => json({ items: db.users }))
+route('POST', '/users', async (req) => {
+  const body = await readJson(req)
+  const username = String(body.username ?? '').trim()
+  if (!username) throw bad('username is required')
+  if (db.users.some((u) => u.username === username)) throw conflict('username already exists')
+  const user: User = {
+    id: `usr_${++db.seq.id}`,
+    username,
+    displayName: String(body.displayName ?? '') || username,
+    email: '',
+    role: body.role === 'admin' ? 'admin' : 'member',
+    createdAt: now(),
+  }
+  db.users.push(user)
+  return json(user, 201)
+})
 
 route('GET', '/documents', (_req, url) => listDocuments(url))
 route('POST', '/documents', (req) => uploadDocuments(req))
@@ -750,6 +790,16 @@ route('GET', '/trash', () => {
     .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
     .map((d) => ({ ...toDocument(d), deletedAt: d.deletedAt }))
   return json({ items })
+})
+route('DELETE', '/trash', () => {
+  db.docs = db.docs.filter((d) => !d.deletedAt)
+  return noContent()
+})
+route('DELETE', '/trash/:id', (_req, _url, [id]) => {
+  const i = db.docs.findIndex((d) => d.id === id && d.deletedAt)
+  if (i < 0) throw notFound('Trashed document')
+  db.docs.splice(i, 1)
+  return noContent()
 })
 
 route('GET', '/folders', () => json({ items: db.folders.map(toFolder).sort((a, b) => a.path.localeCompare(b.path)) }))
