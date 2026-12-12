@@ -8,6 +8,7 @@ type ListData = InfiniteData<DocumentList, string | null>
 export function matchesListParams(doc: Document, p: DocumentListParams): boolean {
   if (p.folderId !== undefined && doc.folderId !== p.folderId) return false
   if (p.unfiled && doc.folderId !== null) return false
+  if (p.inbox && (doc.folderId !== null || doc.tagIds.length > 0)) return false
   if (p.tagId && !doc.tagIds.includes(p.tagId)) return false
   if (p.correspondentId && doc.correspondentId !== p.correspondentId) return false
   if (p.documentTypeId && doc.documentTypeId !== p.documentTypeId) return false

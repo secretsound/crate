@@ -42,6 +42,7 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) error {
 	f := store.DocumentFilter{
 		FolderID:        q.Get("folderId"),
 		Unfiled:         q.Get("unfiled") == "true" || q.Get("unfiled") == "1",
+		Inbox:           q.Get("inbox") == "true" || q.Get("inbox") == "1",
 		TagID:           q.Get("tagId"),
 		CorrespondentID: q.Get("correspondentId"),
 		DocumentTypeID:  q.Get("documentTypeId"),

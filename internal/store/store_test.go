@@ -205,6 +205,10 @@ func TestDocumentsListAndPatch(t *testing.T) {
 		if got.CorrespondentID != nil {
 			t.Fatal("correspondent not cleared")
 		}
+		// A tagged but unfiled doc is not in the inbox.
+		if err := s.UpdateDocument(ctx, docs[1].ID, DocumentPatch{TagIDs: Optional[[]string]{Set: true, Value: &[]string{tag.ID}}}); err != nil {
+			t.Fatal(err)
+		}
 
 		tests := []struct {
 			name   string
@@ -214,7 +218,8 @@ func TestDocumentsListAndPatch(t *testing.T) {
 			{"all", DocumentFilter{}, 7},
 			{"folder", DocumentFilter{FolderID: f.ID}, 4},
 			{"unfiled", DocumentFilter{Unfiled: true}, 3},
-			{"tag", DocumentFilter{TagID: tag.ID}, 1},
+			{"inbox", DocumentFilter{Inbox: true}, 2},
+			{"tag", DocumentFilter{TagID: tag.ID}, 2},
 			{"status", DocumentFilter{Status: "pending"}, 7},
 		}
 		for _, tc := range tests {
@@ -295,7 +300,7 @@ func TestDocumentsListAndPatch(t *testing.T) {
 			t.Fatalf("idempotent addTags: %d", n)
 		}
 		tg, _ := s.GetTag(ctx, tag.ID)
-		if tg.DocumentCount != 3 {
+		if tg.DocumentCount != 4 {
 			t.Fatalf("tag count = %d", tg.DocumentCount)
 		}
 		if n, err := s.BulkUpdate(ctx, BulkAction{IDs: ids, Action: "move", FolderID: &f.ID}); err != nil || n != 2 {

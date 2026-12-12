@@ -59,6 +59,8 @@ export type DocumentSort = 'createdAt' | '-createdAt' | 'title' | '-title' | 'do
 export interface DocumentListParams {
   folderId?: ID
   unfiled?: boolean
+  /** No folder and no tags (matches Stats.inbox). */
+  inbox?: boolean
   tagId?: ID
   correspondentId?: ID
   documentTypeId?: ID

@@ -80,7 +80,7 @@ const params = computed<DocumentListParams>(() => {
   if (tagParam.value) p.tagId = tagParam.value
   if (fromParam.value) p.correspondentId = fromParam.value
   if (kindParam.value) p.documentTypeId = kindParam.value
-  if (location.value === 'inbox') p.unfiled = true
+  if (location.value === 'inbox') p.inbox = true
   if (location.value === 'folder') {
     if (folderId.value) p.folderId = folderId.value
     else p.unfiled = true

@@ -126,6 +126,7 @@ func (s *Store) loadTags(ctx context.Context, docs []*Document) error {
 type DocumentFilter struct {
 	FolderID        string
 	Unfiled         bool
+	Inbox           bool // no folder and no tags; matches Stats.Inbox
 	TagID           string
 	CorrespondentID string
 	DocumentTypeID  string
@@ -202,8 +203,11 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 	switch {
 	case f.FolderID != "":
 		w.add("d.folder_id = ?", f.FolderID)
-	case f.Unfiled:
+	case f.Unfiled, f.Inbox:
 		w.add("d.folder_id IS NULL")
+	}
+	if f.Inbox {
+		w.add("NOT EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id)")
 	}
 	if f.TagID != "" {
 		w.add("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND dt.tag_id = ?)", f.TagID)

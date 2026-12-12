@@ -164,6 +164,7 @@ function listDocuments(url: URL): Response {
   const folderId = q.get('folderId')
   if (folderId) docs = docs.filter((d) => d.folderId === folderId)
   if (q.get('unfiled') === 'true' || q.get('unfiled') === '1') docs = docs.filter((d) => d.folderId === null)
+  if (q.get('inbox') === 'true' || q.get('inbox') === '1') docs = docs.filter((d) => d.folderId === null && d.tagIds.length === 0)
   const tagId = q.get('tagId')
   if (tagId) docs = docs.filter((d) => d.tagIds.includes(tagId))
   const correspondentId = q.get('correspondentId')
@@ -779,7 +780,7 @@ route('GET', '/stats', () => {
   const live = liveDocs()
   const stats: Stats = {
     documents: live.length,
-    inbox: live.filter((d) => d.folderId === null).length,
+    inbox: live.filter((d) => d.folderId === null && d.tagIds.length === 0).length,
     processing: live.filter((d) => d.status === 'pending' || d.status === 'processing').length,
     storageBytes: live.reduce((s, d) => s + d.size, 0),
     tags: db.tags.length,

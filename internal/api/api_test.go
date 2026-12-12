@@ -553,6 +553,14 @@ func apiSmoke(t *testing.T, e *testEnv) {
 	if stats.Documents != 2 || stats.Folders != 2 || stats.Tags != 1 || stats.Inbox != 0 || stats.StorageBytes == 0 {
 		t.Fatalf("stats = %+v", stats)
 	}
+	e.do("GET", "/documents?inbox=true", nil, 200, &list)
+	if list.Total != stats.Inbox {
+		t.Fatalf("inbox list total = %d, stats.inbox = %d", list.Total, stats.Inbox)
+	}
+	e.do("GET", "/documents?unfiled=true", nil, 200, &list)
+	if list.Total != 1 {
+		t.Fatalf("tagged unfiled doc missing from unfiled list: total = %d", list.Total)
+	}
 
 	// --- bulk ---
 	var bulk struct {

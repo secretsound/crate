@@ -114,7 +114,7 @@ function onPick() {
   <Dialog
     v-model:open="open"
     :title="config.title"
-    :description="t('dialogs.moveDescription', { count }, count)"
+    :description="kind === 'move' ? t('dialogs.moveDescription', { count }, count) : t('dialogs.appliesTo', { count }, count)"
     size="sm"
     body-class="p-0"
   >

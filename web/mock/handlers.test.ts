@@ -80,8 +80,12 @@ describe('documents list', () => {
     const tax = await get<DocumentList>('/documents?tagId=tag_tax')
     expect(tax.items.every((d) => d.tagIds.includes('tag_tax'))).toBe(true)
 
-    const inbox = await get<DocumentList>('/documents?unfiled=true')
-    expect(inbox.total).toBe(15)
+    const unfiled = await get<DocumentList>('/documents?unfiled=true')
+    expect(unfiled.total).toBe(15)
+
+    const inbox = await get<DocumentList>('/documents?inbox=true')
+    expect(inbox.items.every((d) => d.folderId === null && d.tagIds.length === 0)).toBe(true)
+    expect(inbox.total).toBe((await get<{ inbox: number }>('/stats')).inbox)
 
     const failed = await get<DocumentList>('/documents?status=failed')
     expect(failed.items[0]?.error).toBeTruthy()
