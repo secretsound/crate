@@ -59,6 +59,10 @@ func (s *Store) searchFilters(p SearchParams) *where {
 		w.add(`EXISTS (SELECT 1 FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
 			WHERE dt.document_id = d.id AND lower(t.name) = lower(?))`, t)
 	}
+	for _, e := range q.Entities {
+		w.add(`EXISTS (SELECT 1 FROM document_people dp JOIN people p ON p.id = dp.person_id
+			WHERE dp.document_id = d.id AND lower(p.name) = lower(?))`, e)
+	}
 	if q.From != "" {
 		w.add("d.correspondent_id IN (SELECT id FROM correspondents WHERE lower(name) = lower(?))", q.From)
 	}

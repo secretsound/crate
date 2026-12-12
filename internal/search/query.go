@@ -5,6 +5,7 @@
 //	invoice 2025            free-text terms (all must match, prefix-matched)
 //	"policy number"         quoted phrase
 //	tag:tax tag:"home insurance"
+//	entity:Ada              entity name (person:, pet: and similar are aliases)
 //	from:acme               correspondent name
 //	type:receipt            document type name
 //	folder:Taxes            folder name (or /path) including subfolders
@@ -20,14 +21,15 @@ import (
 
 // Query is a parsed search query.
 type Query struct {
-	Terms   []string // free-text words
-	Phrases []string // quoted phrases
-	Tags    []string
-	From    string
-	Type    string
-	Folder  string
-	After   string // YYYY-MM-DD, inclusive
-	Before  string // YYYY-MM-DD, inclusive
+	Terms    []string // free-text words
+	Phrases  []string // quoted phrases
+	Tags     []string
+	Entities []string
+	From     string
+	Type     string
+	Folder   string
+	After    string // YYYY-MM-DD, inclusive
+	Before   string // YYYY-MM-DD, inclusive
 }
 
 // HasText reports whether the query contains free text to match.
@@ -64,6 +66,8 @@ func (q *Query) applyFilter(key, value string) bool {
 	switch strings.ToLower(key) {
 	case "tag":
 		q.Tags = append(q.Tags, value)
+	case "entity", "person", "pet", "vehicle", "property":
+		q.Entities = append(q.Entities, value)
 	case "from", "correspondent":
 		q.From = value
 	case "type":

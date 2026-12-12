@@ -12,8 +12,8 @@ import (
 // OrgFilter holds document list filters for organization features.
 type OrgFilter struct {
 	NeedsReview       *bool
-	ReviewQueue       bool // needs review OR in the inbox (no folder, no tags)
-	PersonID          string
+	ReviewQueue       bool     // needs review OR in the inbox (no folder, no tags)
+	EntityIDs         []string // documents about every listed entity
 	ToCorrespondentID string
 	MissingFields     bool // required fields of the Kind are empty
 	HideSuperseded    bool
@@ -32,8 +32,8 @@ func (s *Store) applyOrgFilter(ctx context.Context, w *where, f OrgFilter) error
 	if f.ReviewQueue {
 		w.add(`(d.needs_review = TRUE OR (d.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id)))`)
 	}
-	if f.PersonID != "" {
-		w.add("EXISTS (SELECT 1 FROM document_people dp WHERE dp.document_id = d.id AND dp.person_id = ?)", f.PersonID)
+	for _, id := range f.EntityIDs {
+		w.add("EXISTS (SELECT 1 FROM document_people dp WHERE dp.document_id = d.id AND dp.person_id = ?)", id)
 	}
 	if f.ToCorrespondentID != "" {
 		w.add("d.to_correspondent_id = ?", f.ToCorrespondentID)
@@ -164,6 +164,9 @@ func (s *Store) loadOrganize(ctx context.Context, docs []*Document) error {
 		}
 	}
 	rows.Close()
+	for _, d := range docs {
+		d.EntityIDs = d.PersonIDs
+	}
 
 	rows, err = s.r.query(ctx, `SELECT v.document_id, f.id, f.type, v.value_text, v.value_number, v.value_date, v.value_bool, v.value_json
 		FROM document_field_values v JOIN field_definitions f ON f.id = v.field_id WHERE v.document_id IN (`+in+`)`, ids...)
@@ -280,26 +283,50 @@ func (s *Store) SetNeedsReview(ctx context.Context, ids []string, v bool) (int, 
 	return int(n), nil
 }
 
-// --- people ---
+// --- entities ---
 
-// Person is a household member (or pet) documents can be "about".
+// EntityTypes lists valid entity types; the first is the default.
+var EntityTypes = []string{"person", "pet", "vehicle", "property", "organization", "other"}
+
+func validEntityType(t string) (string, error) {
+	t = strings.ToLower(strings.TrimSpace(t))
+	if t == "" {
+		return EntityTypes[0], nil
+	}
+	if !slices.Contains(EntityTypes, t) {
+		return "", fmt.Errorf("%w: type must be one of %s", ErrInvalidInput, strings.Join(EntityTypes, ", "))
+	}
+	return t, nil
+}
+
+// Person is an entity documents can be "about": a person, pet, vehicle,
+// property, organization or anything else. Stored in the people table.
 type Person struct {
 	ID            string    `json:"id"`
 	Name          string    `json:"name"`
+	Type          string    `json:"type"`
 	Color         string    `json:"color"`
 	Relationship  string    `json:"relationship"`
 	DocumentCount int       `json:"documentCount"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
 
-const personSelect = `SELECT p.id, p.name, p.color, p.relationship, p.created_at,
+// Entity is the preferred name for Person.
+type Entity = Person
+
+// PersonPatch carries optional entity changes.
+type PersonPatch struct {
+	Name, Type, Color, Relationship *string
+}
+
+const personSelect = `SELECT p.id, p.name, p.type, p.color, p.relationship, p.created_at,
 	(SELECT COUNT(*) FROM document_people dp JOIN documents d ON d.id = dp.document_id WHERE dp.person_id = p.id AND d.deleted_at IS NULL)
 	FROM people p`
 
 func scanPerson(row scanner) (*Person, error) {
 	var p Person
 	var ct nullTime
-	if err := row.Scan(&p.ID, &p.Name, &p.Color, &p.Relationship, &ct, &p.DocumentCount); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.Type, &p.Color, &p.Relationship, &ct, &p.DocumentCount); err != nil {
 		return nil, mapErr(err)
 	}
 	p.CreatedAt = ct.Time
@@ -332,6 +359,10 @@ func (s *Store) CreatePerson(ctx context.Context, p *Person) (*Person, error) {
 	if err != nil {
 		return nil, err
 	}
+	typ, err := validEntityType(p.Type)
+	if err != nil {
+		return nil, err
+	}
 	if p.Color == "" {
 		var n int
 		_ = s.r.queryRow(ctx, `SELECT COUNT(*) FROM people`).Scan(&n)
@@ -342,30 +373,37 @@ func (s *Store) CreatePerson(ctx context.Context, p *Person) (*Person, error) {
 	if p.ID == "" {
 		p.ID = NewID()
 	}
-	if _, err := s.r.exec(ctx, `INSERT INTO people (id, name, color, relationship, created_at) VALUES (?, ?, ?, ?, ?)`,
-		p.ID, name, p.Color, strings.TrimSpace(p.Relationship), s.ts(now())); err != nil {
+	if _, err := s.r.exec(ctx, `INSERT INTO people (id, name, type, color, relationship, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		p.ID, name, typ, p.Color, strings.TrimSpace(p.Relationship), s.ts(now())); err != nil {
 		return nil, mapErr(err)
 	}
 	return s.GetPerson(ctx, p.ID)
 }
 
-func (s *Store) UpdatePerson(ctx context.Context, id string, name, color, relationship *string) (*Person, error) {
+func (s *Store) UpdatePerson(ctx context.Context, id string, p PersonPatch) (*Person, error) {
 	sets, args := []string{}, []any{}
-	if name != nil {
-		n, err := validName(*name)
+	if p.Name != nil {
+		n, err := validName(*p.Name)
 		if err != nil {
 			return nil, err
 		}
 		sets, args = append(sets, "name = ?"), append(args, n)
 	}
-	if color != nil {
-		if !hexColor.MatchString(*color) {
+	if p.Type != nil {
+		t, err := validEntityType(*p.Type)
+		if err != nil {
+			return nil, err
+		}
+		sets, args = append(sets, "type = ?"), append(args, t)
+	}
+	if p.Color != nil {
+		if !hexColor.MatchString(*p.Color) {
 			return nil, fmt.Errorf("%w: color must be a hex value like #6366f1", ErrInvalidInput)
 		}
-		sets, args = append(sets, "color = ?"), append(args, *color)
+		sets, args = append(sets, "color = ?"), append(args, *p.Color)
 	}
-	if relationship != nil {
-		sets, args = append(sets, "relationship = ?"), append(args, strings.TrimSpace(*relationship))
+	if p.Relationship != nil {
+		sets, args = append(sets, "relationship = ?"), append(args, strings.TrimSpace(*p.Relationship))
 	}
 	if len(sets) > 0 {
 		args = append(args, id)

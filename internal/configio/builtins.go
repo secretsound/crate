@@ -282,10 +282,11 @@ func importEntities(st *store.Store, table string) func(context.Context, json.Ra
 	}
 }
 
-// --- people
+// --- people (entities)
 
 type personOut struct {
 	Name         string `json:"name"`
+	Type         string `json:"type,omitempty"`
 	Color        string `json:"color,omitempty"`
 	Relationship string `json:"relationship,omitempty"`
 }
@@ -298,7 +299,7 @@ func exportPeople(st *store.Store) func(context.Context) (any, error) {
 		}
 		out := make([]personOut, 0, len(ps))
 		for _, p := range ps {
-			out = append(out, personOut{Name: p.Name, Color: p.Color, Relationship: p.Relationship})
+			out = append(out, personOut{Name: p.Name, Type: p.Type, Color: p.Color, Relationship: p.Relationship})
 		}
 		return out, nil
 	}
@@ -321,13 +322,15 @@ func importPeople(st *store.Store) func(context.Context, json.RawMessage, *Impor
 		}
 		for _, p := range in {
 			if cur, ok := byName[norm(p.Name)]; ok {
-				if (p.Color != "" && p.Color != cur.Color) || p.Relationship != cur.Relationship {
-					var color *string
+				if (p.Color != "" && p.Color != cur.Color) || p.Relationship != cur.Relationship || (p.Type != "" && p.Type != cur.Type) {
+					patch := store.PersonPatch{Relationship: &p.Relationship}
 					if p.Color != "" {
-						color = &p.Color
+						patch.Color = &p.Color
 					}
-					rel := p.Relationship
-					if _, err := st.UpdatePerson(ctx, cur.ID, nil, color, &rel); err != nil {
+					if p.Type != "" {
+						patch.Type = &p.Type
+					}
+					if _, err := st.UpdatePerson(ctx, cur.ID, patch); err != nil {
 						res.warn("person %q: %v", p.Name, err)
 						continue
 					}
@@ -335,7 +338,7 @@ func importPeople(st *store.Store) func(context.Context, json.RawMessage, *Impor
 				}
 				continue
 			}
-			np, err := st.CreatePerson(ctx, &store.Person{Name: p.Name, Color: p.Color, Relationship: p.Relationship})
+			np, err := st.CreatePerson(ctx, &store.Person{Name: p.Name, Type: p.Type, Color: p.Color, Relationship: p.Relationship})
 			if err != nil {
 				res.warn("person %q: %v", p.Name, err)
 				continue

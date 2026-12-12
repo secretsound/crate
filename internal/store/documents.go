@@ -46,6 +46,7 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 	d.HasArchive = d.ArchiveKey != nil && *d.ArchiveKey != ""
 	d.TagIDs = []string{}
 	d.PersonIDs = []string{}
+	d.EntityIDs = d.PersonIDs
 	return &d, nil
 }
 
@@ -487,6 +488,7 @@ type BulkAction struct {
 	Action          string
 	FolderID        *string
 	TagIDs          []string
+	EntityIDs       []string // addEntities, removeEntities, setEntities
 	CorrespondentID *string
 	DocumentTypeID  *string
 }
@@ -539,6 +541,41 @@ func (s *Store) BulkUpdate(ctx context.Context, b BulkAction) (int, error) {
 						}
 					} else {
 						_, err = r.exec(ctx, `DELETE FROM document_tags WHERE document_id = ? AND tag_id = ?`, docID, tagID)
+					}
+					if err != nil {
+						return mapErr(err)
+					}
+				}
+				if _, err := r.exec(ctx, `UPDATE documents SET updated_at = ? WHERE id = ?`, t, docID); err != nil {
+					return err
+				}
+			}
+			updated = len(liveIDs)
+			return nil
+		case "addEntities", "removeEntities", "setEntities":
+			if len(b.EntityIDs) == 0 && b.Action != "setEntities" {
+				return fmt.Errorf("%w: entityIds required", ErrInvalidInput)
+			}
+			liveIDs, err := filterLive(ctx, r, b.IDs)
+			if err != nil {
+				return err
+			}
+			for _, docID := range liveIDs {
+				if b.Action == "setEntities" {
+					if err := setDocumentPeople(ctx, r, docID, b.EntityIDs); err != nil {
+						return err
+					}
+				}
+				for _, eid := range b.EntityIDs {
+					var err error
+					switch b.Action {
+					case "addEntities":
+						var exists int
+						if err = r.queryRow(ctx, `SELECT COUNT(*) FROM document_people WHERE document_id = ? AND person_id = ?`, docID, eid).Scan(&exists); err == nil && exists == 0 {
+							_, err = r.exec(ctx, `INSERT INTO document_people (document_id, person_id) VALUES (?, ?)`, docID, eid)
+						}
+					case "removeEntities":
+						_, err = r.exec(ctx, `DELETE FROM document_people WHERE document_id = ? AND person_id = ?`, docID, eid)
 					}
 					if err != nil {
 						return mapErr(err)

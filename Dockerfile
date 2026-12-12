@@ -33,7 +33,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/crate ./cmd/crate
 
 # --- 3. Runtime --------------------------------------------------------------
-FROM debian:bookworm-slim
+# `docker build` produces this image. `docker build --target full` adds
+# LibreOffice for Office/ODF conversion.
+FROM debian:bookworm-slim AS runtime
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -42,7 +44,7 @@ RUN apt-get update \
         ocrmypdf ghostscript unpaper pngquant \
         tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu tesseract-ocr-fra \
         tesseract-ocr-spa tesseract-ocr-ita tesseract-ocr-nld tesseract-ocr-por \
-        poppler-utils libvips-tools \
+        poppler-utils libvips-tools libheif-examples \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 crate \
     && useradd --uid 1000 --gid crate --home-dir /home/crate --create-home --shell /usr/sbin/nologin crate \
@@ -62,3 +64,15 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["cra
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 CMD ["crate", "serve"]
+
+# --- 4. Full image (LibreOffice) ---------------------------------------------
+FROM runtime AS full
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw \
+        fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+
+# Default target stays the slimmer runtime image.
+FROM runtime

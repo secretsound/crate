@@ -65,9 +65,10 @@ func (s *Store) GetStats(ctx context.Context) (Stats, error) {
 		(SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL),
 		(SELECT COUNT(*) FROM documents d WHERE d.deleted_at IS NULL AND d.folder_id IS NULL
 			AND NOT EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id)),
+		(SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND needs_review = TRUE),
 		(SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL AND status IN ('pending', 'processing')),
 		(SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM documents),
 		(SELECT COUNT(*) FROM tags),
-		(SELECT COUNT(*) FROM folders)`).Scan(&st.Documents, &st.Inbox, &st.Processing, &st.StorageBytes, &st.Tags, &st.Folders)
+		(SELECT COUNT(*) FROM folders)`).Scan(&st.Documents, &st.Inbox, &st.NeedsReview, &st.Processing, &st.StorageBytes, &st.Tags, &st.Folders)
 	return st, err
 }

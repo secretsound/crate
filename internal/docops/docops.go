@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -272,38 +273,7 @@ func (s *Service) Split(ctx context.Context, id string, starts []int, userID *st
 	if err != nil {
 		return nil, err
 	}
-	n, err := pdfops.PageCount(ctx, in)
-	if err != nil {
-		return nil, wrapPDF(err)
-	}
-	ranges, err := pdfops.SplitRanges(n, starts)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
-	if len(ranges) < 2 {
-		return nil, fmt.Errorf("%w: choose at least one split point", ErrInvalid)
-	}
-	parts, err := pdfops.Split(ctx, in, filepath.Join(dir, "parts"), starts)
-	if err != nil {
-		return nil, wrapPDF(err)
-	}
-	out := []*store.Document{}
-	for i, part := range parts[1:] {
-		title := fmt.Sprintf("%s (%d)", d.Title, i+2)
-		nd, err := s.createFrom(ctx, d, part, title, userID)
-		if err != nil {
-			return out, err
-		}
-		out = append(out, nd)
-	}
-	if _, err := s.commitVersion(ctx, d, parts[0], fmt.Sprintf("split into %d documents", len(parts)), userID); err != nil {
-		return out, err
-	}
-	first, err := s.store.GetDocument(ctx, id)
-	if err != nil {
-		return out, err
-	}
-	return append([]*store.Document{first}, out...), nil
+	return s.splitPrepared(ctx, d, in, dir, starts, "split into %d documents", userID)
 }
 
 // createFrom ingests a local PDF as a new document that inherits src's
@@ -341,7 +311,118 @@ func (s *Service) createFrom(ctx context.Context, src *store.Document, path, tit
 	if err := s.store.UpdateDocument(ctx, nd.ID, patch); err != nil {
 		s.log.Warn("copy organization to split part", "document", nd.ID, "err", err)
 	}
+	s.copyFields(ctx, src.ID, nd.ID)
 	return s.store.GetDocument(ctx, nd.ID)
+}
+
+func (s *Service) copyFields(ctx context.Context, from, to string) {
+	vals, err := s.store.GetDocumentFieldValuesByID(ctx, from)
+	if err != nil || len(vals) == 0 {
+		return
+	}
+	raw := make(map[string]json.RawMessage, len(vals))
+	for k, v := range vals {
+		b, err := json.Marshal(v)
+		if err != nil {
+			continue
+		}
+		raw[k] = b
+	}
+	if len(raw) == 0 {
+		return
+	}
+	if err := s.store.SetDocumentFields(ctx, to, raw); err != nil {
+		s.log.Warn("copy fields to split part", "document", to, "err", err)
+	}
+}
+
+// Arrange rewrites pages and optionally splits the result in one step, so a
+// review-queue edit does not race the reprocess job. edits is the new page
+// order (source pages, with rotation); pages left out are deleted. An empty
+// edits list leaves the file unchanged. splitAt lists 1-based start pages of
+// the edited document (page 1 is implied).
+func (s *Service) Arrange(ctx context.Context, id string, edits []pdfops.PageEdit, splitAt []int, userID *string) ([]*store.Document, error) {
+	if len(edits) == 0 {
+		if !hasSplit(splitAt) {
+			return nil, fmt.Errorf("%w: nothing to change", ErrInvalid)
+		}
+		return s.Split(ctx, id, splitAt, userID)
+	}
+	d, err := s.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	dir, done, err := s.workDir()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	in, err := s.workingPDF(ctx, d, dir, "in.pdf")
+	if err != nil {
+		return nil, err
+	}
+	edited := filepath.Join(dir, "edited.pdf")
+	if err := pdfops.Edit(ctx, in, edited, edits); err != nil {
+		return nil, wrapPDF(err)
+	}
+	if !hasSplit(splitAt) {
+		if _, err := s.commitVersion(ctx, d, edited, "pages edited", userID); err != nil {
+			return nil, err
+		}
+		got, err := s.store.GetDocument(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return []*store.Document{got}, nil
+	}
+	return s.splitPrepared(ctx, d, edited, dir, splitAt, "edited pages and split into %d documents", userID)
+}
+
+func hasSplit(starts []int) bool {
+	for _, n := range starts {
+		if n > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// splitPrepared cuts path (already a PDF in dir) and commits the pieces.
+// reasonFmt is a fmt string taking the number of parts.
+func (s *Service) splitPrepared(ctx context.Context, d *store.Document, path, dir string, starts []int, reasonFmt string, userID *string) ([]*store.Document, error) {
+	n, err := pdfops.PageCount(ctx, path)
+	if err != nil {
+		return nil, wrapPDF(err)
+	}
+	ranges, err := pdfops.SplitRanges(n, starts)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if len(ranges) < 2 {
+		return nil, fmt.Errorf("%w: choose at least one split point", ErrInvalid)
+	}
+	parts, err := pdfops.Split(ctx, path, filepath.Join(dir, "parts"), starts)
+	if err != nil {
+		return nil, wrapPDF(err)
+	}
+	out := []*store.Document{}
+	for i, part := range parts[1:] {
+		title := fmt.Sprintf("%s (%d)", d.Title, i+2)
+		nd, err := s.createFrom(ctx, d, part, title, userID)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, nd)
+	}
+	reason := fmt.Sprintf(reasonFmt, len(parts))
+	if _, err := s.commitVersion(ctx, d, parts[0], reason, userID); err != nil {
+		return out, err
+	}
+	first, err := s.store.GetDocument(ctx, d.ID)
+	if err != nil {
+		return out, err
+	}
+	return append([]*store.Document{first}, out...), nil
 }
 
 // Extract copies the given pages into a new document. With remove set,

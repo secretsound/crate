@@ -34,28 +34,9 @@ func parseLimit(raw string, def, maxV int) (int, error) {
 }
 
 func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	limit, err := parseLimit(q.Get("limit"), 50, 200)
+	f, err := documentFilterFromQuery(r.URL.Query())
 	if err != nil {
 		return err
-	}
-	f := store.DocumentFilter{
-		FolderID:        q.Get("folderId"),
-		Unfiled:         q.Get("unfiled") == "true" || q.Get("unfiled") == "1",
-		Inbox:           q.Get("inbox") == "true" || q.Get("inbox") == "1",
-		TagID:           q.Get("tagId"),
-		CorrespondentID: q.Get("correspondentId"),
-		DocumentTypeID:  q.Get("documentTypeId"),
-		Status:          q.Get("status"),
-		Sort:            q.Get("sort"),
-		Cursor:          q.Get("cursor"),
-		Limit:           limit,
-	}
-	if f.Status != "" && !validStatuses[f.Status] {
-		return badRequest("status must be one of pending, processing, ready, failed")
-	}
-	if f.Sort != "" && !store.ValidSorts[f.Sort] {
-		return badRequest("sort must be one of createdAt, -createdAt, title, -title, documentDate, -documentDate")
 	}
 	docs, next, total, err := s.store.ListDocuments(r.Context(), f)
 	if err != nil {
@@ -245,8 +226,37 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 			patch.ASN.Value = &v
 		}
 	}
+	if patch.Org.ToCorrespondentID, err = p.optID("toCorrespondentId"); err != nil {
+		return err
+	}
+	if patch.Org.NeedsReview, err = p.optBool("needsReview"); err != nil {
+		return err
+	}
 	if patch.ExcludeFromAI, err = p.optBool("excludeFromAi"); err != nil {
 		return err
+	}
+	for _, key := range []string{"personIds", "entityIds"} { // entityIds wins when both are sent
+		if !p.has(key) {
+			continue
+		}
+		patch.Org.PersonIDs = store.Optional[[]string]{Set: true}
+		if !p.isNull(key) {
+			var ids []string
+			if err := json.Unmarshal(p[key], &ids); err != nil {
+				return badRequest("%s must be an array of strings", key)
+			}
+			patch.Org.PersonIDs.Value = &ids
+		}
+	}
+	if p.has("fields") {
+		if p.isNull("fields") {
+			return badRequest("fields must be an object")
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(p["fields"], &fields); err != nil {
+			return badRequest("fields must be an object")
+		}
+		patch.Org.Fields = fields
 	}
 	before, _ := s.store.GetDocument(r.Context(), id)
 	if err := s.store.UpdateDocument(r.Context(), id, patch); err != nil {
@@ -293,6 +303,7 @@ func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) error {
 
 var validBulkActions = map[string]bool{
 	"delete": true, "move": true, "addTags": true, "removeTags": true, "setCorrespondent": true, "setDocumentType": true,
+	"addEntities": true, "removeEntities": true, "setEntities": true,
 }
 
 func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
@@ -301,6 +312,7 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 		Action          string   `json:"action"`
 		FolderID        *string  `json:"folderId"`
 		TagIDs          []string `json:"tagIds"`
+		EntityIDs       []string `json:"entityIds"`
 		CorrespondentID *string  `json:"correspondentId"`
 		DocumentTypeID  *string  `json:"documentTypeId"`
 	}
@@ -308,7 +320,7 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !validBulkActions[body.Action] {
-		return badRequest("action must be one of delete, move, addTags, removeTags, setCorrespondent, setDocumentType")
+		return badRequest("action must be one of delete, move, addTags, removeTags, setCorrespondent, setDocumentType, addEntities, removeEntities, setEntities")
 	}
 	if len(body.IDs) == 0 {
 		return badRequest("ids is required")
@@ -324,7 +336,7 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 	}
 	befores := s.snapshotDocuments(r.Context(), body.IDs, body.Action)
 	n, err := s.store.BulkUpdate(r.Context(), store.BulkAction{
-		IDs: body.IDs, Action: body.Action, FolderID: emptyToNil(body.FolderID), TagIDs: body.TagIDs,
+		IDs: body.IDs, Action: body.Action, FolderID: emptyToNil(body.FolderID), TagIDs: body.TagIDs, EntityIDs: body.EntityIDs,
 		CorrespondentID: emptyToNil(body.CorrespondentID), DocumentTypeID: emptyToNil(body.DocumentTypeID),
 	})
 	if err != nil {

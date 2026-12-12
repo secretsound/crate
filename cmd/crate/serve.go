@@ -17,6 +17,7 @@ import (
 
 	"github.com/crate-docs/crate/internal/api"
 	"github.com/crate-docs/crate/internal/config"
+	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/jobs"
@@ -69,12 +70,24 @@ func serveCmd() error {
 
 	broker := events.NewBroker()
 	queue := jobs.New(st, log.With("component", "jobs"), cfg.Workers)
+	var pdfPasswords func(context.Context) []string
 	proc := pipeline.New(st, files, broker, tools, log.With("component", "pipeline"), pipeline.Options{
 		TmpDir: tmpDir, OCRLanguages: cfg.OCRLanguages, LowResource: cfg.LowResource,
+		Passwords: func(ctx context.Context) []string {
+			if pdfPasswords == nil {
+				return nil
+			}
+			return pdfPasswords(ctx)
+		},
 	})
 	queue.Register(pipeline.JobType, proc.Handle)
 	queue.OnFailure(proc.HandleFailure)
 	ing := ingest.New(st, files, queue, broker, log.With("component", "ingest"), tmpDir)
+	ops := docops.New(docops.Deps{
+		Store: st, Storage: files, Ingest: ing, Queue: queue, Broker: broker,
+		Log: log.With("component", "docops"), DataDir: cfg.DataDir, TmpDir: tmpDir,
+	})
+	pdfPasswords = ops.Passwords
 	auto, err := setupAutomation(cfg, st, queue, broker, log)
 	if err != nil {
 		return err
@@ -91,7 +104,7 @@ func serveCmd() error {
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing,
 		Tools: tools, Log: log, Version: fullVersion(), Web: web.Dist(),
-		Automation: auto.engine, Notify: auto.notify, Sources: sources.api,
+		Automation: auto.engine, Notify: auto.notify, FileOps: ops, Sources: sources.api,
 		AI: aiSvc, MCP: mcpHandler,
 	})
 

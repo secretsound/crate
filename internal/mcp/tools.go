@@ -29,6 +29,7 @@ type docOut struct {
 	CorrespondentID *string        `json:"correspondentId"`
 	DocumentTypeID  *string        `json:"documentTypeId"`
 	TagIDs          []string       `json:"tagIds"`
+	EntityIDs       []string       `json:"entityIds"`
 	DocumentDate    *string        `json:"documentDate"`
 	Notes           string         `json:"notes"`
 	ExcludeFromAI   bool           `json:"excludeFromAi"`
@@ -61,7 +62,7 @@ func (d Deps) loadDoc(ctx context.Context, id string) (docOut, error) {
 	return docOut{
 		ID: doc.ID, Title: doc.Title, Filename: doc.OriginalFilename, MimeType: doc.MimeType,
 		FolderID: doc.FolderID, CorrespondentID: doc.CorrespondentID, DocumentTypeID: doc.DocumentTypeID,
-		TagIDs: doc.TagIDs, DocumentDate: doc.DocumentDate, Notes: doc.Notes,
+		TagIDs: doc.TagIDs, EntityIDs: doc.EntityIDs, DocumentDate: doc.DocumentDate, Notes: doc.Notes,
 		ExcludeFromAI: doc.ExcludeFromAI, Fields: fields,
 	}, nil
 }
@@ -103,6 +104,7 @@ type updateIn struct {
 	FolderID        *string   `json:"folderId,omitempty"`
 	Notes           *string   `json:"notes,omitempty"`
 	TagIDs          *[]string `json:"tagIds,omitempty"`
+	EntityIDs       *[]string `json:"entityIds,omitempty"`
 }
 
 func (d Deps) updateMetadata(ctx context.Context, req *mcpsdk.CallToolRequest, in updateIn) (*mcpsdk.CallToolResult, docOut, error) {
@@ -159,6 +161,10 @@ func (d Deps) updateMetadata(ctx context.Context, req *mcpsdk.CallToolRequest, i
 	if in.TagIDs != nil {
 		tags := *in.TagIDs
 		patch.TagIDs = store.Optional[[]string]{Set: true, Value: &tags}
+	}
+	if in.EntityIDs != nil {
+		entities := *in.EntityIDs
+		patch.Org.PersonIDs = store.Optional[[]string]{Set: true, Value: &entities}
 	}
 	if err := d.Store.UpdateDocument(ctx, in.DocumentID, patch); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

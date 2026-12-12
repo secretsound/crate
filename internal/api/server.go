@@ -15,6 +15,7 @@ import (
 	"github.com/crate-docs/crate/internal/ai"
 	"github.com/crate-docs/crate/internal/automation"
 	"github.com/crate-docs/crate/internal/config"
+	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/jobs"
@@ -41,6 +42,9 @@ type Deps struct {
 	// Automation and Notify are optional; their endpoints answer 503 when nil.
 	Automation *automation.Engine
 	Notify     *notify.Service
+
+	// FileOps runs page edits, versions and saved PDF passwords. Nil answers 503.
+	FileOps *docops.Service
 
 	// Sources serves email, cloud, WebDAV, FTP and file-request ingestion.
 	// Nil answers 503 on those routes.
@@ -70,6 +74,7 @@ type Server struct {
 
 	automation *automation.Engine
 	notify     *notify.Service
+	fileOpsSvc *docops.Service
 	sources    *Sources
 	ai         *ai.Service
 	mcp        http.Handler
@@ -92,6 +97,7 @@ func New(d Deps) *Server {
 
 		automation: d.Automation,
 		notify:     d.Notify,
+		fileOpsSvc: d.FileOps,
 		sources:    d.Sources,
 		ai:         d.AI,
 		mcp:        d.MCP,
@@ -158,6 +164,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Get("/documents", s.handle(s.listDocuments))
 		r.Post("/documents", s.handle(s.uploadDocuments))
 		r.Post("/documents/bulk", s.handle(s.bulkDocuments))
+		s.organizeRoutes(r)
 		r.Get("/documents/{id}", s.handle(s.getDocument))
 		r.Patch("/documents/{id}", s.handle(s.patchDocument))
 		r.Delete("/documents/{id}", s.handle(s.deleteDocument))

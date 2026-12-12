@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/store"
 )
 
@@ -87,6 +88,14 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_reference", refMessage(err))
 	case errors.Is(err, store.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "bad_request", strings.TrimPrefix(err.Error(), store.ErrInvalidInput.Error()+": "))
+	case errors.Is(err, docops.ErrBusy):
+		writeError(w, http.StatusConflict, "busy", docops.ErrBusy.Error())
+	case errors.Is(err, docops.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "bad_request", strings.TrimPrefix(err.Error(), docops.ErrInvalid.Error()+": "))
+	case errors.Is(err, docops.ErrUnsupported):
+		writeError(w, http.StatusBadRequest, "unsupported", docops.ErrUnsupported.Error())
+	case errors.Is(err, docops.ErrNoSecretKey):
+		writeError(w, http.StatusServiceUnavailable, "unavailable", docops.ErrNoSecretKey.Error())
 	case errors.Is(err, r.Context().Err()) && r.Context().Err() != nil:
 		// client went away
 	default:
@@ -104,6 +113,12 @@ func conflictMessage(err error) string {
 		return "a folder with that name already exists here"
 	case strings.Contains(msg, "username"):
 		return "username is already taken"
+	case strings.Contains(msg, "relation"):
+		return "that relation already exists"
+	case strings.Contains(msg, "people"):
+		return "an entity with that name already exists"
+	case strings.Contains(msg, "field"):
+		return "a field with that name or key already exists"
 	}
 	return "an item with that name already exists"
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/crate-docs/crate/internal/ai"
+	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/search"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -94,10 +95,15 @@ func (s *Server) currentSettings(r *http.Request) (map[string]json.RawMessage, e
 	}
 	out := s.defaultSettings()
 	maps.Copy(out, stored)
+	delete(out, docops.PasswordsSetting)
 	for k := range out {
 		if k == "ai.config" || strings.HasPrefix(k, "ai.secret.") {
 			delete(out, k)
 		}
+	}
+	if s.fileOpsSvc != nil {
+		n, _ := json.Marshal(s.fileOpsSvc.PasswordCount(r.Context()))
+		out["pdfPasswordCount"] = n
 	}
 	return out, nil
 }
@@ -122,6 +128,9 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) error {
 	for k := range patch {
 		if k == "" || len(k) > 128 {
 			return badRequest("invalid setting key %q", k)
+		}
+		if k == docops.PasswordsSetting {
+			return badRequest("use /settings/pdf-passwords to change PDF passwords")
 		}
 		if k == "ai.config" || strings.HasPrefix(k, "ai.secret.") {
 			return badRequest("use /ai/settings to change AI configuration")

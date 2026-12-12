@@ -351,6 +351,13 @@ var extraTypes = map[string]string{
 	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	".odt":  "application/vnd.oasis.opendocument.text",
 	".ods":  "application/vnd.oasis.opendocument.spreadsheet",
+	".odp":  "application/vnd.oasis.opendocument.presentation",
+	".doc":  "application/msword",
+	".xls":  "application/vnd.ms-excel",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".rtf":  "application/rtf",
+	".html": "text/html",
+	".htm":  "text/html",
 }
 
 // DetectMime combines content sniffing with the file extension. Sniffing

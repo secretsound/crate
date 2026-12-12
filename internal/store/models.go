@@ -89,9 +89,11 @@ type Document struct {
 	// document done in the inbox review queue.
 	NeedsReview bool `json:"needsReview"`
 	// ExcludeFromAI skips suggestions, embeddings, and chat context.
-	ExcludeFromAI       bool     `json:"excludeFromAi"`
-	ToCorrespondentID   *string  `json:"toCorrespondentId"`
-	PersonIDs           []string `json:"personIds"`
+	ExcludeFromAI     bool     `json:"excludeFromAi"`
+	ToCorrespondentID *string  `json:"toCorrespondentId"`
+	PersonIDs         []string `json:"personIds"`
+	// EntityIDs mirrors PersonIDs under the entity name.
+	EntityIDs           []string `json:"entityIds"`
 	PossibleDuplicateOf *string  `json:"possibleDuplicateOf"`
 	CurrentVersion      int      `json:"currentVersion"`
 	// Fields maps custom field IDs to typed values (see FieldValue).
@@ -157,6 +159,7 @@ type Job struct {
 type Stats struct {
 	Documents    int   `json:"documents"`
 	Inbox        int   `json:"inbox"`
+	NeedsReview  int   `json:"needsReview"`
 	Processing   int   `json:"processing"`
 	StorageBytes int64 `json:"storageBytes"`
 	Tags         int   `json:"tags"`
