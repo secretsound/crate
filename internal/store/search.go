@@ -176,7 +176,11 @@ func (x *sqliteSearcher) Search(ctx context.Context, p SearchParams) ([]SearchHi
 	if err := s.r.queryRow(ctx, `SELECT COUNT(*)`+from+w.sql(), w.args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	q := `SELECT ` + docCols + `, snippet(documents_fts, -1, '` + markStart + `', '` + markEnd + `', '…', 24)` + from + w.sql() +
+	snip := func(col string) string {
+		return `snippet(documents_fts, ` + col + `, '` + markStart + `', '` + markEnd + `', '…', 24)`
+	}
+	// Prefer a content excerpt; fall back to the title for text-less docs.
+	q := `SELECT ` + docCols + `, COALESCE(NULLIF(` + snip("2") + `, ''), ` + snip("1") + `)` + from + w.sql() +
 		` ORDER BY bm25(documents_fts, 0.0, 10.0, 1.0), d.created_at DESC LIMIT ?`
 	rows, err := s.r.query(ctx, q, append(w.args, p.Limit)...)
 	if err != nil {
