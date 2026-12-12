@@ -79,6 +79,10 @@ func serveCmd() error {
 	if err != nil {
 		return err
 	}
+	sources, err := setupSources(cfg, st, files, ing, queue, broker, tools, tmpDir, log)
+	if err != nil {
+		return err
+	}
 	aiSvc, mcpHandler, err := setupAI(cfg, st, queue, broker, ing, log)
 	if err != nil {
 		return err
@@ -87,7 +91,7 @@ func serveCmd() error {
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing,
 		Tools: tools, Log: log, Version: fullVersion(), Web: web.Dist(),
-		Automation: auto.engine, Notify: auto.notify,
+		Automation: auto.engine, Notify: auto.notify, Sources: sources.api,
 		AI: aiSvc, MCP: mcpHandler,
 	})
 
@@ -121,6 +125,7 @@ func serveCmd() error {
 		janitor(bgCtx, st, ing, log)
 	}()
 	auto.start(bgCtx, &wg)
+	sources.start(bgCtx, &wg)
 
 	errCh := make(chan error, 1)
 	go func() {

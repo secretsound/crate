@@ -126,6 +126,30 @@ func (t *Tracker) List(ctx context.Context, sourceType, sourceID string, limit i
 	return out, rows.Err()
 }
 
+// Recent returns the newest runs across every source.
+func (t *Tracker) Recent(ctx context.Context, limit int) ([]*Run, error) {
+	if limit <= 0 {
+		limit = 8
+	}
+	rows, err := t.st.Query(ctx, `SELECT id, source_type, source_id, status, imported, skipped, failed, message, started_at, finished_at
+		FROM source_runs ORDER BY started_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Run{}
+	for rows.Next() {
+		r := &Run{}
+		var st, ft store.NullTime
+		if err := rows.Scan(&r.ID, &r.SourceType, &r.SourceID, &r.Status, &r.Imported, &r.Skipped, &r.Failed, &r.Message, &st, &ft); err != nil {
+			return nil, err
+		}
+		r.StartedAt, r.FinishedAt = st.Time, ft.Ptr()
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // MarkInterrupted flags runs left "running" by a previous process.
 func (t *Tracker) MarkInterrupted(ctx context.Context) {
 	_, _ = t.st.Exec(ctx, `UPDATE source_runs SET status = 'error', message = 'interrupted by restart', finished_at = started_at WHERE status = 'running'`)

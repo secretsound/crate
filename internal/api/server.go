@@ -42,6 +42,10 @@ type Deps struct {
 	Automation *automation.Engine
 	Notify     *notify.Service
 
+	// Sources serves email, cloud, WebDAV, FTP and file-request ingestion.
+	// Nil answers 503 on those routes.
+	Sources *Sources
+
 	// AI serves suggestions, embeddings, and chat. Nil answers 503 on those routes.
 	// Graph and similar endpoints read the store and do not need AI.
 	AI *ai.Service
@@ -66,6 +70,7 @@ type Server struct {
 
 	automation *automation.Engine
 	notify     *notify.Service
+	sources    *Sources
 	ai         *ai.Service
 	mcp        http.Handler
 }
@@ -87,6 +92,7 @@ func New(d Deps) *Server {
 
 		automation: d.Automation,
 		notify:     d.Notify,
+		sources:    d.Sources,
 		ai:         d.AI,
 		mcp:        d.MCP,
 	}
@@ -104,6 +110,9 @@ func (s *Server) Handler() http.Handler {
 	app.Handle("/api/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "unknown API endpoint")
 	}))
+	if s.sources != nil && s.sources.WebDAV != nil {
+		app.Mount("/dav/inbox", s.webdavHandler())
+	}
 	if s.mcp != nil {
 		app.Mount("/mcp", s.mcp)
 	}
@@ -133,6 +142,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 	r.Get("/setup/status", s.handle(s.setupStatus))
 	r.Post("/setup", s.handle(s.setup))
 	r.Post("/auth/login", s.handle(s.login))
+	s.mountPublicSources(r)
 
 	// Authenticated endpoints.
 	r.Group(func(r chi.Router) {
@@ -186,6 +196,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Get("/events", s.events)
 		r.Get("/system/status", s.handle(s.systemStatus))
 		s.automationRoutes(r)
+		s.mountSourceRoutes(r)
 
 		r.Group(func(r chi.Router) {
 			r.Use(requireAdmin)

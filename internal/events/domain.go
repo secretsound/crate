@@ -10,23 +10,26 @@ import (
 // in-process, to hooks such as the automation engine; producers that do not
 // exist yet (backups, storage monitoring) can emit them later.
 const (
-	DocumentAdded     = "document.added"
-	DocumentProcessed = "document.processed"
-	DocumentUpdated   = "document.updated"
-	FieldChanged      = "field.changed"
-	ProcessingFailed  = "processing.failed"
-	BackupFailed      = "backup.failed"
-	StorageLow        = "storage.low"
+	DocumentAdded       = "document.added"
+	DocumentProcessed   = "document.processed"
+	DocumentUpdated     = "document.updated"
+	FieldChanged        = "field.changed"
+	ProcessingFailed    = "processing.failed"
+	BackupFailed        = "backup.failed"
+	StorageLow          = "storage.low"
+	FileRequestUploaded = "filerequest.uploaded"
 )
 
 // Document sources for DocumentAdded.
 const (
-	SourceUpload  = "upload"
-	SourceEmail   = "email"
-	SourceConsume = "consume"
-	SourceCloud   = "cloud"
-	SourceWebDAV  = "webdav"
-	SourceAPI     = "api"
+	SourceUpload      = "upload"
+	SourceEmail       = "email"
+	SourceConsume     = "consume"
+	SourceCloud       = "cloud"
+	SourceWebDAV      = "webdav"
+	SourceFTP         = "ftp"
+	SourceFileRequest = "filerequest"
+	SourceAPI         = "api"
 )
 
 // DomainEvent describes something that happened to a document or the system.
