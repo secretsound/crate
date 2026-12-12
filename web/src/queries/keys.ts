@@ -7,6 +7,7 @@ export const qk = {
   documentLists: () => ['documents', 'list'] as const,
   documentList: (params: DocumentListParams) => ['documents', 'list', params] as const,
   document: (id: ID) => ['documents', 'detail', id] as const,
+  suggestions: (id: ID) => ['documents', 'suggestions', id] as const,
   content: (id: ID) => ['documents', 'content', id] as const,
   trash: ['trash'] as const,
   folders: ['folders'] as const,

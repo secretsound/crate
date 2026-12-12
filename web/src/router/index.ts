@@ -89,6 +89,7 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'nav.settings' },
       },
       { path: 'share', name: 'share', component: () => import('@/pages/SharePage.vue'), meta: { title: 'share.title' } },
+      { path: 'ask', name: 'ask', component: () => import('@/pages/AskPage.vue'), meta: { title: 'nav.ask' } },
       {
         path: ':pathMatch(.*)*',
         name: 'not-found',

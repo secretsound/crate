@@ -8,6 +8,7 @@ import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import AISection from '@/components/settings/AISection.vue'
 import PasswordSection from '@/components/settings/PasswordSection.vue'
 import TokensSection from '@/components/settings/TokensSection.vue'
 import UsersSection from '@/components/settings/UsersSection.vue'
@@ -140,6 +141,7 @@ const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
         </div>
       </section>
 
+      <AISection v-if="isAdmin" />
       <PasswordSection />
       <TokensSection />
       <UsersSection v-if="isAdmin" />

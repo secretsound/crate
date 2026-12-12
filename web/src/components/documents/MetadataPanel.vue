@@ -4,8 +4,10 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as api from '@/api'
 import type { Document, DocumentPatch } from '@/api'
+import SuggestionChips from '@/components/ai/SuggestionChips.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
+import Switch from '@/components/ui/Switch.vue'
 import Textarea from '@/components/ui/Textarea.vue'
 import PickerPopover from '@/components/common/PickerPopover.vue'
 import TagPill from './TagPill.vue'
@@ -200,6 +202,17 @@ const folderPath = computed(() => look.folder(props.doc))
           @keydown.enter="($event.target as HTMLInputElement).blur()"
         />
       </MetaField>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-medium text-muted-foreground">{{ t('ai.exclude') }}</div>
+          <p class="text-xs text-muted-foreground">{{ t('ai.excludeHint') }}</p>
+        </div>
+        <Switch :model-value="!!doc.excludeFromAi" @update:model-value="save({ excludeFromAi: $event })" />
+      </div>
+      <SuggestionChips v-if="!doc.excludeFromAi" :document-id="doc.id" />
     </section>
 
     <section>

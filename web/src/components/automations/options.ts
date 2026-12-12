@@ -53,6 +53,7 @@ export const ACTION_OPTIONS = [
   ['addNote', 'automations.actNote'],
   ['notify', 'automations.actNotify'],
   ['webhook', 'automations.actWebhook'],
+  ['applySuggestions', 'automations.actApplySuggestions'],
 ] as const
 
 export const SOURCES = ['upload', 'email', 'consume', 'cloud', 'webdav', 'api']
@@ -92,6 +93,8 @@ export function defaultActionParams(type: string): Record<string, unknown> {
       return { userIds: [], title: '{{document.title}}', message: '{{link}}', priority: 'normal' }
     case 'webhook':
       return { url: 'https://', method: 'POST', bodyTemplate: '' }
+    case 'applySuggestions':
+      return {}
     default:
       return {}
   }

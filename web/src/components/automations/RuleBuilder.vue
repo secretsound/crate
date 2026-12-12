@@ -557,6 +557,7 @@ const offsetLabel: Record<string, string> = {
               <span class="mt-1 block text-xs text-muted-foreground">{{ t('automations.bodyOptional') }}</span>
             </label>
           </div>
+          <p v-else-if="action.type === 'applySuggestions'" class="mt-3 text-xs text-muted-foreground">{{ t('automations.applySuggestionsHint') }}</p>
         </li>
       </ol>
       <Button class="mt-3" variant="secondary" size="sm" @click="addAction"><Plus /> {{ t('automations.addAction') }}</Button>

@@ -18,6 +18,7 @@ const qc = useQueryClient()
 const tokens = useQuery({ queryKey: qk.tokens, queryFn: async () => (await api.tokens.list()).items })
 
 const name = ref('')
+const scope = ref<'read' | 'write'>('read')
 const busy = ref(false)
 const created = ref<string | null>(null)
 
@@ -25,7 +26,7 @@ async function create() {
   if (!name.value.trim()) return
   busy.value = true
   try {
-    const tok = await api.tokens.create({ name: name.value.trim() })
+    const tok = await api.tokens.create({ name: name.value.trim(), scope: scope.value })
     created.value = tok.token
     name.value = ''
     await qc.invalidateQueries({ queryKey: qk.tokens })
@@ -63,6 +64,13 @@ async function copy() {
         <Label for="token-name">{{ t('settings.tokenName') }}</Label>
         <Input id="token-name" v-model="name" maxlength="100" :placeholder="t('settings.tokenNamePlaceholder')" />
       </div>
+      <div class="grid gap-1.5">
+        <Label for="token-scope">{{ t('settings.tokenScope') }}</Label>
+        <select id="token-scope" v-model="scope" class="h-9 rounded-lg border border-input bg-background px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20">
+          <option value="read">{{ t('settings.tokenScopeRead') }}</option>
+          <option value="write">{{ t('settings.tokenScopeWrite') }}</option>
+        </select>
+      </div>
       <Button type="submit" variant="outline" :loading="busy" :disabled="!name.trim()">{{ t('settings.createToken') }}</Button>
     </form>
 
@@ -85,6 +93,7 @@ async function copy() {
         <div class="min-w-0 flex-1">
           <div class="truncate text-sm font-medium">
             {{ tok.name }} <span class="font-mono text-xs font-normal text-muted-foreground">{{ tok.prefix }}…</span>
+            <span class="text-xs font-normal text-muted-foreground"> · {{ tok.scope === 'write' ? t('settings.tokenScopeWrite') : t('settings.tokenScopeRead') }}</span>
           </div>
           <div class="truncate text-xs text-muted-foreground">
             {{

@@ -15,6 +15,7 @@ export function useLiveEvents() {
     for (const id of changedDocs) {
       void queryClient.invalidateQueries({ queryKey: qk.document(id) })
       void queryClient.invalidateQueries({ queryKey: qk.content(id) })
+      void queryClient.invalidateQueries({ queryKey: qk.suggestions(id) })
     }
     changedDocs.clear()
     void invalidateDocumentData(queryClient)

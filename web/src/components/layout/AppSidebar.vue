@@ -4,6 +4,7 @@ import {
   FolderTree,
   Home,
   Inbox,
+  MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -92,6 +93,7 @@ watch(
           <NavItem to="/inbox" :icon="Inbox" :label="t('nav.inbox')" :badge="stats.data.value?.inbox" :collapsed="collapsed" />
         </div>
         <NavItem to="/documents" exact :icon="FileText" :label="t('nav.allDocuments')" :collapsed="collapsed" />
+        <NavItem to="/ask" :icon="MessageCircle" :label="t('nav.ask')" :collapsed="collapsed" />
         <NavItem
           v-if="collapsed"
           :to="{ name: 'folders' }"

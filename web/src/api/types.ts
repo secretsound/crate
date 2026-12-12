@@ -35,6 +35,8 @@ export interface ApiToken {
   createdAt: string
   lastUsedAt: string | null
   expiresAt: string | null
+  /** MCP scope. Existing tokens are read-only until recreated. */
+  scope?: 'read' | 'write'
 }
 
 /** Returned once on creation; `token` is never shown again. */
@@ -70,6 +72,8 @@ export interface Document {
   needsReview?: boolean
   /** Custom field values keyed by field id. */
   fields?: Record<string, unknown>
+  /** When set, suggestions, embeddings, and chat skip this document. */
+  excludeFromAi?: boolean
 }
 
 export type UploadedDocument = Document & { duplicate?: boolean }
@@ -108,6 +112,7 @@ export interface DocumentPatch {
   needsReview?: boolean
   /** Field id to a JSON value. Null clears the value. */
   fields?: Record<string, unknown>
+  excludeFromAi?: boolean
 }
 
 export type BulkAction = 'delete' | 'move' | 'addTags' | 'removeTags' | 'setCorrespondent' | 'setDocumentType'
@@ -155,6 +160,7 @@ export interface SearchParams {
   limit?: number
   folderId?: ID
   tagId?: ID
+  mode?: 'keyword' | 'semantic' | 'hybrid'
 }
 
 export interface SearchHit {
@@ -165,6 +171,7 @@ export interface SearchHit {
 export interface SearchResult {
   items: SearchHit[]
   total: number
+  mode?: 'keyword' | 'semantic' | 'hybrid'
 }
 
 export interface Stats {

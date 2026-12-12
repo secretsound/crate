@@ -34,6 +34,7 @@ import { generatePdf } from './pdf'
 import { hashStr, int, mulberry32 } from './rand'
 import { registerAutomationRoutes } from './automations'
 import { registerGraphRoutes } from './graph'
+import { registerAIRoutes } from './ai'
 import { search } from './search'
 import { generateThumbnail } from './thumb'
 
@@ -401,6 +402,10 @@ async function patchDocument(req: Request, id: string): Promise<Response> {
   if (documentDate !== undefined) d.documentDate = documentDate
   if (asn !== undefined) d.asn = asn
   if (notes !== undefined) d.notes = notes
+  if (has(body, 'excludeFromAi')) {
+    if (typeof body.excludeFromAi !== 'boolean') throw bad('excludeFromAi must be a boolean')
+    d.excludeFromAi = body.excludeFromAi
+  }
   touch(d)
   emitDocument('updated', d.id)
   return json(toDocument(d))
@@ -735,10 +740,12 @@ route('POST', '/auth/password', async (req) => {
 const mockTokens: ApiToken[] = []
 route('GET', '/auth/tokens', () => json({ items: mockTokens }))
 route('POST', '/auth/tokens', async (req) => {
-  const name = String((await readJson(req)).name ?? '').trim()
+  const body = await readJson(req)
+  const name = String(body.name ?? '').trim()
   if (!name) throw bad('name is required')
+  const scope = body.scope === 'write' ? 'write' : 'read'
   const token = `crate_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
-  const t: ApiToken = { id: `tok_${++db.seq.id}`, name, prefix: token.slice(0, 12), createdAt: now(), lastUsedAt: null, expiresAt: null }
+  const t: ApiToken = { id: `tok_${++db.seq.id}`, name, prefix: token.slice(0, 12), createdAt: now(), lastUsedAt: null, expiresAt: null, scope }
   mockTokens.push(t)
   return json({ ...t, token }, 201)
 })
@@ -826,7 +833,10 @@ route('GET', '/search', (_req, url) => {
   const q = url.searchParams
   const limitRaw = Number(q.get('limit') ?? 20)
   const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(1, Math.floor(limitRaw))) : 20
-  return json(search({ q: q.get('q') ?? '', limit, folderId: q.get('folderId'), tagId: q.get('tagId') }))
+  const result = search({ q: q.get('q') ?? '', limit, folderId: q.get('folderId'), tagId: q.get('tagId') })
+  const mode = q.get('mode')
+  if (mode === 'semantic' || mode === 'hybrid' || mode === 'keyword') return json({ ...result, mode })
+  return json(result)
 })
 
 route('GET', '/stats', () => {
@@ -850,6 +860,7 @@ route('PATCH', '/settings', async (req) => {
 
 registerAutomationRoutes(route, { bad, notFound, forbidden })
 registerGraphRoutes(route, { notFound })
+registerAIRoutes(route, { json, bad, notFound, forbidden })
 
 route('GET', '/system/status', () => {
   const live = liveDocs()

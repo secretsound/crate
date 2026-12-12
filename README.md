@@ -134,6 +134,12 @@ web/                Vue 3 frontend (embedded into the binary)
 docker/             compose examples and container entrypoint
 ```
 
+## AI and MCP
+
+AI is off until an administrator turns it on under Settings → AI. Ollama, any OpenAI-compatible endpoint, and Anthropic can suggest metadata and answer questions. Secrets are encrypted at rest. Local-only mode refuses cloud providers. A document can be excluded from suggestions, embeddings, and chat.
+
+Ask the archive at `/ask`, or connect a client to `POST /mcp` (streamable HTTP) with `Authorization: Bearer crate_…`. A token’s scope is `read` or `write`. Existing tokens are read-only for MCP until you create one with write scope. Read-only tokens cannot update metadata or upload. The default SQLite build stores embeddings as blobs and ranks them in process; sqlite-vec is used when the database provides it.
+
 ## License
 
 [AGPL-3.0](LICENSE)

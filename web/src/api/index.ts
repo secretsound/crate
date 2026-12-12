@@ -28,6 +28,7 @@ import type {
 
 export * from './types'
 export * from './automations'
+export { ai } from './ai'
 export { ApiError, apiUrl, onUnauthorized } from './client'
 export { uploadDocuments } from './upload'
 export { connectEvents } from './events'
@@ -49,7 +50,7 @@ export const auth = {
 
 export const tokens = {
   list: () => http.get<Items<ApiToken>>('/auth/tokens'),
-  create: (body: { name: string; expiresInDays?: number }) => http.post<CreatedApiToken>('/auth/tokens', body),
+  create: (body: { name: string; expiresInDays?: number; scope?: 'read' | 'write' }) => http.post<CreatedApiToken>('/auth/tokens', body),
   remove: (id: ID) => http.delete(`/auth/tokens/${enc(id)}`),
 }
 

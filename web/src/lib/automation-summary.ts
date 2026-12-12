@@ -261,6 +261,8 @@ function actionPhrase(action: AutomationAction, names: SummaryNames, t: SummaryT
     }
     case 'webhook':
       return call(t, 'automations.summary.act.webhook')
+    case 'applySuggestions':
+      return call(t, 'automations.summary.act.applySuggestions')
     default:
       return call(t, 'automations.summary.act.unknown', { type: action.type })
   }
