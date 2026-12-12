@@ -43,7 +43,9 @@ type APIToken struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 	ExpiresAt  *time.Time `json:"expiresAt"`
-	UserID     string     `json:"-"`
+	// Scope is read or write. Write tokens may update and upload through MCP.
+	Scope  string `json:"scope"`
+	UserID string `json:"-"`
 }
 
 type DocumentStatus string
@@ -85,11 +87,13 @@ type Document struct {
 	PaymentInfo  json.RawMessage `json:"paymentInfo,omitempty"`
 	// NeedsReview is set on ingest and cleared when the user marks the
 	// document done in the inbox review queue.
-	NeedsReview         bool    `json:"needsReview"`
-	ToCorrespondentID   *string `json:"toCorrespondentId"`
+	NeedsReview bool `json:"needsReview"`
+	// ExcludeFromAI skips suggestions, embeddings, and chat context.
+	ExcludeFromAI       bool     `json:"excludeFromAi"`
+	ToCorrespondentID   *string  `json:"toCorrespondentId"`
 	PersonIDs           []string `json:"personIds"`
-	PossibleDuplicateOf *string `json:"possibleDuplicateOf"`
-	CurrentVersion      int     `json:"currentVersion"`
+	PossibleDuplicateOf *string  `json:"possibleDuplicateOf"`
+	CurrentVersion      int      `json:"currentVersion"`
 	// Fields maps custom field IDs to typed values (see FieldValue).
 	Fields map[string]any `json:"fields"`
 	// MissingFields lists required field IDs (from the Kind) without a value.

@@ -13,7 +13,8 @@ const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page
 	d.folder_id, d.correspondent_id, d.document_type_id, d.asn, d.document_date, d.notes,
 	d.original_key, d.archive_key, d.thumbnail_key, d.owner_id, d.created_at, d.updated_at, d.deleted_at,
 	d.source, d.source_detail, d.payment_info,
-	d.needs_review, d.to_correspondent_id, d.possible_duplicate_of, d.version_key, d.current_version`
+	d.needs_review, d.to_correspondent_id, d.possible_duplicate_of, d.version_key, d.current_version,
+	d.exclude_from_ai`
 
 type scanner interface{ Scan(...any) error }
 
@@ -28,7 +29,8 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 		&d.FolderID, &d.CorrespondentID, &d.DocumentTypeID, &d.ASN, &d.DocumentDate, &d.Notes,
 		&d.OriginalKey, &d.ArchiveKey, &d.ThumbnailKey, &d.OwnerID, &ct, &ut, &deletedT,
 		&d.Source, &d.SourceDetail, &paymentInfo,
-		&d.NeedsReview, &d.ToCorrespondentID, &d.PossibleDuplicateOf, &d.VersionKey, &d.CurrentVersion}
+		&d.NeedsReview, &d.ToCorrespondentID, &d.PossibleDuplicateOf, &d.VersionKey, &d.CurrentVersion,
+		&d.ExcludeFromAI}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, mapErr(err)
@@ -375,6 +377,7 @@ type DocumentPatch struct {
 	DocumentDate    Optional[string]
 	ASN             Optional[int64]
 	Notes           Optional[string]
+	ExcludeFromAI   Optional[bool]
 	Org             OrgPatch
 }
 
@@ -400,6 +403,13 @@ func (s *Store) UpdateDocument(ctx context.Context, id string, p DocumentPatch) 
 		col("document_type_id", p.DocumentTypeID.Set, p.DocumentTypeID.Value)
 		col("document_date", p.DocumentDate.Set, p.DocumentDate.Value)
 		col("asn", p.ASN.Set, p.ASN.Value)
+		if p.ExcludeFromAI.Set {
+			v := false
+			if p.ExcludeFromAI.Value != nil {
+				v = *p.ExcludeFromAI.Value
+			}
+			col("exclude_from_ai", true, v)
+		}
 		if p.Notes.Set {
 			notes := ""
 			if p.Notes.Value != nil {

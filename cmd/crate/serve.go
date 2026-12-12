@@ -79,11 +79,16 @@ func serveCmd() error {
 	if err != nil {
 		return err
 	}
+	aiSvc, mcpHandler, err := setupAI(cfg, st, queue, broker, ing, log)
+	if err != nil {
+		return err
+	}
 
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing,
 		Tools: tools, Log: log, Version: fullVersion(), Web: web.Dist(),
 		Automation: auto.engine, Notify: auto.notify,
+		AI: aiSvc, MCP: mcpHandler,
 	})
 
 	httpSrv := &http.Server{

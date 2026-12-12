@@ -148,32 +148,45 @@ func (s *Store) CreateAPIToken(ctx context.Context, t *APIToken, hash string) er
 		t.ID = NewID()
 	}
 	t.CreatedAt = now()
-	_, err := s.r.exec(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, prefix, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, t.ID, t.UserID, t.Name, hash, t.Prefix, s.ts(t.CreatedAt), tsPtr(s.Dialect, t.ExpiresAt))
+	if t.Scope != "write" {
+		t.Scope = "read"
+	}
+	_, err := s.r.exec(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, prefix, created_at, expires_at, scope)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.UserID, t.Name, hash, t.Prefix, s.ts(t.CreatedAt), tsPtr(s.Dialect, t.ExpiresAt), t.Scope)
 	return mapErr(err)
 }
 
 // TokenUser resolves a valid API token hash to its user and records usage.
 func (s *Store) TokenUser(ctx context.Context, hash string) (*User, error) {
+	u, _, err := s.AuthenticateToken(ctx, hash)
+	return u, err
+}
+
+// AuthenticateToken resolves a token hash to its user and scope (read or write).
+func (s *Store) AuthenticateToken(ctx context.Context, hash string) (*User, string, error) {
 	t := now()
-	row := s.r.queryRow(ctx, `SELECT u.id, u.username, u.display_name, u.email, u.role, u.password_hash, u.disabled, u.created_at, t.id
+	row := s.r.queryRow(ctx, `SELECT u.id, u.username, u.display_name, u.email, u.role, u.password_hash, u.disabled, u.created_at, t.id, t.scope
 		FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > ?)`, hash, s.ts(t))
 	var (
 		u       User
 		ct      nullTime
 		tokenID string
+		scope   string
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &tokenID); err != nil {
-		return nil, mapErr(err)
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &tokenID, &scope); err != nil {
+		return nil, "", mapErr(err)
 	}
 	u.CreatedAt = ct.Time
+	if scope == "" {
+		scope = "read"
+	}
 	_, _ = s.r.exec(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, s.ts(t), tokenID)
-	return &u, nil
+	return &u, scope, nil
 }
 
 func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]APIToken, error) {
-	rows, err := s.r.query(ctx, `SELECT id, user_id, name, prefix, created_at, last_used_at, expires_at
+	rows, err := s.r.query(ctx, `SELECT id, user_id, name, prefix, created_at, last_used_at, expires_at, scope
 		FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
@@ -185,8 +198,11 @@ func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]APIToken, e
 			t            APIToken
 			ct, lu, exps nullTime
 		)
-		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &ct, &lu, &exps); err != nil {
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &ct, &lu, &exps, &t.Scope); err != nil {
 			return nil, err
+		}
+		if t.Scope == "" {
+			t.Scope = "read"
 		}
 		t.CreatedAt, t.LastUsedAt, t.ExpiresAt = ct.Time, lu.ptr(), exps.ptr()
 		out = append(out, t)

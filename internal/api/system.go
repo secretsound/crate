@@ -2,12 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/crate-docs/crate/internal/ai"
 	"github.com/crate-docs/crate/internal/search"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -22,16 +24,31 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
 	if len(raw) > 1000 {
 		return badRequest("query too long")
 	}
-	hits, total, err := s.store.Search.Search(r.Context(), store.SearchParams{
-		Query:    search.Parse(raw),
-		FolderID: q.Get("folderId"),
-		TagID:    q.Get("tagId"),
-		Limit:    limit,
-	})
-	if err != nil {
-		return err
+	mode := q.Get("mode")
+	if mode == "" || mode == "keyword" {
+		hits, total, err := s.store.Search.Search(r.Context(), store.SearchParams{
+			Query:    search.Parse(raw),
+			FolderID: q.Get("folderId"),
+			TagID:    q.Get("tagId"),
+			Limit:    limit,
+		})
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": hits, "total": total})
+		return nil
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": hits, "total": total})
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	hits, total, err := s.ai.Search(r.Context(), raw, mode, q.Get("folderId"), q.Get("tagId"), limit)
+	if err != nil {
+		if errors.Is(err, ai.ErrNoEmbeddings) || errors.Is(err, ai.ErrDisabled) {
+			return &apiError{http.StatusConflict, "ai_unavailable", err.Error()}
+		}
+		return s.aiErr(err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": hits, "total": total, "mode": mode})
 	return nil
 }
 
@@ -77,6 +94,11 @@ func (s *Server) currentSettings(r *http.Request) (map[string]json.RawMessage, e
 	}
 	out := s.defaultSettings()
 	maps.Copy(out, stored)
+	for k := range out {
+		if k == "ai.config" || strings.HasPrefix(k, "ai.secret.") {
+			delete(out, k)
+		}
+	}
 	return out, nil
 }
 
@@ -100,6 +122,9 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) error {
 	for k := range patch {
 		if k == "" || len(k) > 128 {
 			return badRequest("invalid setting key %q", k)
+		}
+		if k == "ai.config" || strings.HasPrefix(k, "ai.secret.") {
+			return badRequest("use /ai/settings to change AI configuration")
 		}
 	}
 	if err := s.store.PatchSettings(r.Context(), patch); err != nil {

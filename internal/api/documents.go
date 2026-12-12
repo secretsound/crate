@@ -245,6 +245,9 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 			patch.ASN.Value = &v
 		}
 	}
+	if patch.ExcludeFromAI, err = p.optBool("excludeFromAi"); err != nil {
+		return err
+	}
 	before, _ := s.store.GetDocument(r.Context(), id)
 	if err := s.store.UpdateDocument(r.Context(), id, patch); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -262,6 +265,13 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 	}
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.update", "document", id, map[string]any{"fields": fields})
 	s.broker.Document("updated", id)
+	if s.ai != nil && patch.ExcludeFromAI.Set && patch.ExcludeFromAI.Value != nil {
+		if *patch.ExcludeFromAI.Value {
+			_ = s.ai.Forget(r.Context(), id)
+		} else if before == nil || before.ExcludeFromAI {
+			s.ai.EnqueueProcessed(r.Context(), id)
+		}
+	}
 	s.emitDocumentChanged(r, before, d)
 	writeJSON(w, http.StatusOK, d)
 	return nil

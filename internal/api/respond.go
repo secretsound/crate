@@ -164,3 +164,15 @@ func (p patchFields) optID(k string) (store.Optional[string], error) {
 	}
 	return o, err
 }
+
+// optBool returns a store.Optional for a boolean PATCH field.
+func (p patchFields) optBool(k string) (store.Optional[bool], error) {
+	if !p.has(k) {
+		return store.Optional[bool]{}, nil
+	}
+	var b bool
+	if err := json.Unmarshal(p[k], &b); err != nil {
+		return store.Optional[bool]{}, badRequest("%s must be a boolean", k)
+	}
+	return store.Optional[bool]{Set: true, Value: &b}, nil
+}

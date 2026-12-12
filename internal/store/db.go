@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -77,6 +78,11 @@ type Store struct {
 	Dialect Dialect
 	Search  Searcher
 	r       runner
+
+	// vecOnce detects sqlite-vec or pgvector once. vecMode is blob when
+	// neither extension is available (the default SQLite build).
+	vecOnce sync.Once
+	vecMode string
 }
 
 // Open connects to the database described by url. Supported forms:

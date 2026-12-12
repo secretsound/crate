@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/crate-docs/crate/internal/ai"
 	"github.com/crate-docs/crate/internal/automation"
 	"github.com/crate-docs/crate/internal/config"
 	"github.com/crate-docs/crate/internal/events"
@@ -40,6 +41,12 @@ type Deps struct {
 	// Automation and Notify are optional; their endpoints answer 503 when nil.
 	Automation *automation.Engine
 	Notify     *notify.Service
+
+	// AI serves suggestions, embeddings, and chat. Nil answers 503 on those routes.
+	// Graph and similar endpoints read the store and do not need AI.
+	AI *ai.Service
+	// MCP is the streamable HTTP handler mounted at /mcp.
+	MCP http.Handler
 }
 
 // Server holds handler state.
@@ -59,6 +66,8 @@ type Server struct {
 
 	automation *automation.Engine
 	notify     *notify.Service
+	ai         *ai.Service
+	mcp        http.Handler
 }
 
 func New(d Deps) *Server {
@@ -78,6 +87,8 @@ func New(d Deps) *Server {
 
 		automation: d.Automation,
 		notify:     d.Notify,
+		ai:         d.AI,
+		mcp:        d.MCP,
 	}
 }
 
@@ -93,6 +104,9 @@ func (s *Server) Handler() http.Handler {
 	app.Handle("/api/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "unknown API endpoint")
 	}))
+	if s.mcp != nil {
+		app.Mount("/mcp", s.mcp)
+	}
 	app.Handle("/*", s.spa)
 
 	if s.cfg.BasePath == "" {
@@ -143,6 +157,10 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Get("/documents/{id}/download", s.handle(s.documentDownload))
 		r.Post("/documents/{id}/restore", s.handle(s.restoreDocument))
 		r.Post("/documents/{id}/reprocess", s.handle(s.reprocessDocument))
+		r.Get("/documents/{id}/similar", s.handle(s.similarDocuments))
+		r.Get("/documents/{id}/suggestions", s.handle(s.listSuggestions))
+		r.Post("/documents/{id}/suggestions", s.handle(s.postSuggestions))
+		r.Post("/documents/{id}/suggestions/apply", s.handle(s.applySuggestions))
 		r.Get("/trash", s.handle(s.listTrash))
 		r.Delete("/trash", s.handle(s.emptyTrash))
 		r.Delete("/trash/{id}", s.handle(s.purgeDocument))
@@ -161,6 +179,9 @@ func (s *Server) apiRoutes(r chi.Router) {
 		s.entityRoutes(r, "/document-types", store.DocumentTypes)
 
 		r.Get("/search", s.handle(s.search))
+		r.Get("/graph", s.handle(s.graph))
+		r.Post("/chat", s.handle(s.postChat))
+		r.Get("/chat/{id}", s.handle(s.getChat))
 		r.Get("/stats", s.handle(s.stats))
 		r.Get("/events", s.events)
 		r.Get("/system/status", s.handle(s.systemStatus))
@@ -170,6 +191,9 @@ func (s *Server) apiRoutes(r chi.Router) {
 			r.Use(requireAdmin)
 			r.Get("/settings", s.handle(s.getSettings))
 			r.Patch("/settings", s.handle(s.patchSettings))
+			r.Get("/ai/settings", s.handle(s.getAISettings))
+			r.Put("/ai/settings", s.handle(s.putAISettings))
+			r.Post("/ai/test", s.handle(s.testAI))
 			r.Get("/users", s.handle(s.listUsers))
 			r.Post("/users", s.handle(s.createUser))
 		})

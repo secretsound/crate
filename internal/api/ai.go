@@ -1,0 +1,203 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/crate-docs/crate/internal/ai"
+	"github.com/crate-docs/crate/internal/store"
+)
+
+func (s *Server) getAISettings(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	cfg, err := s.ai.LoadConfig(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, cfg)
+	return nil
+}
+
+func (s *Server) putAISettings(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	var body struct {
+		ai.Config
+		OpenAIAPIKey    string `json:"openaiApiKey"`
+		AnthropicAPIKey string `json:"anthropicApiKey"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if err := s.ai.SaveConfig(r.Context(), body.Config, body.OpenAIAPIKey, body.AnthropicAPIKey); err != nil {
+		if errors.Is(err, ai.ErrCloudRefused) {
+			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
+		}
+		return badRequest("%s", err.Error())
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "ai.settings", "settings", "ai", map[string]any{
+		"enabled": body.Enabled, "provider": body.Provider, "localOnly": body.LocalOnly,
+	})
+	return s.getAISettings(w, r)
+}
+
+func (s *Server) testAI(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	provider, err := s.ai.Test(r.Context())
+	if err != nil {
+		if errors.Is(err, ai.ErrCloudRefused) {
+			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
+		}
+		if errors.Is(err, ai.ErrDisabled) {
+			return &apiError{http.StatusConflict, "ai_unavailable", err.Error()}
+		}
+		return &apiError{http.StatusBadGateway, "provider_error", err.Error()}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"provider": provider})
+	return nil
+}
+
+func (s *Server) listSuggestions(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	if _, err := s.store.GetDocument(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("document")
+		}
+		return err
+	}
+	status := r.URL.Query().Get("status")
+	items, err := s.store.ListSuggestions(r.Context(), id, status)
+	if err != nil {
+		return err
+	}
+	if items == nil {
+		items = []store.Suggestion{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+func (s *Server) postSuggestions(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	doc, err := s.store.GetDocument(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("document")
+		}
+		return err
+	}
+	var body struct {
+		Dismiss []string `json:"dismiss"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if len(body.Dismiss) > 0 {
+		if err := s.store.DismissSuggestions(r.Context(), id, body.Dismiss); err != nil {
+			return err
+		}
+		return s.listSuggestions(w, r)
+	}
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	if doc.ExcludeFromAI {
+		return badRequest("document is excluded from AI")
+	}
+	cfg, err := s.ai.LoadConfig(r.Context())
+	if err != nil {
+		return err
+	}
+	if !cfg.Enabled {
+		return &apiError{http.StatusConflict, "ai_unavailable", "ai is off"}
+	}
+	job, err := s.ai.EnqueueSuggest(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"jobId": job.ID})
+	return nil
+}
+
+func (s *Server) applySuggestions(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	id := chi.URLParam(r, "id")
+	var body struct {
+		Fields []string `json:"fields"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if len(body.Fields) == 0 {
+		return badRequest("fields is required")
+	}
+	res, err := s.ai.Apply(r.Context(), id, body.Fields)
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("document")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func (s *Server) postChat(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	var body struct {
+		Message        string `json:"message"`
+		ConversationID string `json:"conversationId"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	res, err := s.ai.Chat(r.Context(), userFrom(r.Context()).ID, strings.TrimSpace(body.ConversationID), body.Message)
+	if err != nil {
+		return s.aiErr(err)
+	}
+	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func (s *Server) getChat(w http.ResponseWriter, r *http.Request) error {
+	c, err := s.store.GetConversation(r.Context(), chi.URLParam(r, "id"), userFrom(r.Context()).ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("conversation")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, c)
+	return nil
+}
+
+func (s *Server) aiErr(err error) error {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return notFound("conversation")
+	case errors.Is(err, ai.ErrDisabled), errors.Is(err, ai.ErrNoEmbeddings):
+		return &apiError{http.StatusConflict, "ai_unavailable", err.Error()}
+	case errors.Is(err, ai.ErrCloudRefused):
+		return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
+	default:
+		msg := err.Error()
+		if strings.Contains(msg, "required") || strings.Contains(msg, "too long") || strings.Contains(msg, "mode must") {
+			return badRequest("%s", msg)
+		}
+		return err
+	}
+}
+
+var errAIUnavailable = &apiError{http.StatusServiceUnavailable, "ai_unavailable", "AI is not configured"}

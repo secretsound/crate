@@ -194,6 +194,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Name          string `json:"name"`
 		ExpiresInDays int    `json:"expiresInDays"`
+		Scope         string `json:"scope"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		return err
@@ -202,8 +203,15 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if body.Name == "" || len(body.Name) > 100 {
 		return badRequest("name is required (max 100 characters)")
 	}
+	switch body.Scope {
+	case "", "read":
+		body.Scope = "read"
+	case "write":
+	default:
+		return badRequest("scope must be read or write")
+	}
 	token, prefix, hash := auth.NewAPIToken()
-	t := &store.APIToken{UserID: userFrom(r.Context()).ID, Name: body.Name, Prefix: prefix}
+	t := &store.APIToken{UserID: userFrom(r.Context()).ID, Name: body.Name, Prefix: prefix, Scope: body.Scope}
 	if body.ExpiresInDays > 0 {
 		exp := time.Now().Add(time.Duration(body.ExpiresInDays) * 24 * time.Hour).UTC()
 		t.ExpiresAt = &exp

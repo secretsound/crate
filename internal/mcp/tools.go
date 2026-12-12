@@ -1,0 +1,301 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"path"
+	"strings"
+	"time"
+
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/crate-docs/crate/internal/ai"
+	"github.com/crate-docs/crate/internal/ingest"
+	"github.com/crate-docs/crate/internal/store"
+)
+
+type idIn struct {
+	DocumentID string `json:"documentId"`
+}
+
+type docOut struct {
+	ID              string         `json:"id"`
+	Title           string         `json:"title"`
+	Filename        string         `json:"originalFilename"`
+	MimeType        string         `json:"mimeType"`
+	FolderID        *string        `json:"folderId"`
+	CorrespondentID *string        `json:"correspondentId"`
+	DocumentTypeID  *string        `json:"documentTypeId"`
+	TagIDs          []string       `json:"tagIds"`
+	DocumentDate    *string        `json:"documentDate"`
+	Notes           string         `json:"notes"`
+	ExcludeFromAI   bool           `json:"excludeFromAi"`
+	Fields          map[string]any `json:"fields"`
+}
+
+func (d Deps) getDocument(ctx context.Context, req *mcpsdk.CallToolRequest, in idIn) (*mcpsdk.CallToolResult, docOut, error) {
+	if _, err := actorFrom(req); err != nil {
+		return nil, docOut{}, err
+	}
+	out, err := d.loadDoc(ctx, in.DocumentID)
+	return nil, out, err
+}
+
+func (d Deps) loadDoc(ctx context.Context, id string) (docOut, error) {
+	doc, err := d.Store.GetDocument(ctx, id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return docOut{}, errors.New("document not found")
+		}
+		return docOut{}, err
+	}
+	fields, err := d.Store.GetDocumentFieldValues(ctx, id)
+	if err != nil {
+		return docOut{}, err
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	return docOut{
+		ID: doc.ID, Title: doc.Title, Filename: doc.OriginalFilename, MimeType: doc.MimeType,
+		FolderID: doc.FolderID, CorrespondentID: doc.CorrespondentID, DocumentTypeID: doc.DocumentTypeID,
+		TagIDs: doc.TagIDs, DocumentDate: doc.DocumentDate, Notes: doc.Notes,
+		ExcludeFromAI: doc.ExcludeFromAI, Fields: fields,
+	}, nil
+}
+
+type textOut struct {
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated"`
+}
+
+func (d Deps) getDocumentText(ctx context.Context, req *mcpsdk.CallToolRequest, in idIn) (*mcpsdk.CallToolResult, textOut, error) {
+	if _, err := actorFrom(req); err != nil {
+		return nil, textOut{}, err
+	}
+	if _, err := d.Store.GetDocument(ctx, in.DocumentID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, textOut{}, errors.New("document not found")
+		}
+		return nil, textOut{}, err
+	}
+	text, err := d.Store.GetDocumentContent(ctx, in.DocumentID)
+	if err != nil {
+		return nil, textOut{}, err
+	}
+	const max = 200000
+	out := textOut{Text: text}
+	if r := []rune(text); len(r) > max {
+		out.Text = string(r[:max])
+		out.Truncated = true
+	}
+	return nil, out, nil
+}
+
+type updateIn struct {
+	DocumentID      string    `json:"documentId"`
+	Title           *string   `json:"title,omitempty"`
+	DocumentDate    *string   `json:"documentDate,omitempty"`
+	CorrespondentID *string   `json:"correspondentId,omitempty"`
+	DocumentTypeID  *string   `json:"documentTypeId,omitempty"`
+	FolderID        *string   `json:"folderId,omitempty"`
+	Notes           *string   `json:"notes,omitempty"`
+	TagIDs          *[]string `json:"tagIds,omitempty"`
+}
+
+func (d Deps) updateMetadata(ctx context.Context, req *mcpsdk.CallToolRequest, in updateIn) (*mcpsdk.CallToolResult, docOut, error) {
+	who, err := actorFrom(req)
+	if err != nil {
+		return nil, docOut{}, err
+	}
+	if err := who.write(); err != nil {
+		return nil, docOut{}, err
+	}
+	if strings.TrimSpace(in.DocumentID) == "" {
+		return nil, docOut{}, errors.New("documentId is required")
+	}
+	var patch store.DocumentPatch
+	if in.Title != nil {
+		title := strings.TrimSpace(*in.Title)
+		if title == "" {
+			return nil, docOut{}, errors.New("title cannot be empty")
+		}
+		patch.Title = store.Optional[string]{Set: true, Value: &title}
+	}
+	if in.DocumentDate != nil {
+		date := strings.TrimSpace(*in.DocumentDate)
+		if date == "" {
+			patch.DocumentDate = store.Optional[string]{Set: true}
+		} else {
+			if len(date) >= 10 {
+				date = date[:10]
+			}
+			if _, err := time.Parse("2006-01-02", date); err != nil {
+				return nil, docOut{}, errors.New("documentDate must be YYYY-MM-DD")
+			}
+			patch.DocumentDate = store.Optional[string]{Set: true, Value: &date}
+		}
+	}
+	setID := func(v *string) store.Optional[string] {
+		if v != nil && strings.TrimSpace(*v) == "" {
+			return store.Optional[string]{Set: true}
+		}
+		return store.Optional[string]{Set: true, Value: v}
+	}
+	if in.CorrespondentID != nil {
+		patch.CorrespondentID = setID(in.CorrespondentID)
+	}
+	if in.DocumentTypeID != nil {
+		patch.DocumentTypeID = setID(in.DocumentTypeID)
+	}
+	if in.FolderID != nil {
+		patch.FolderID = setID(in.FolderID)
+	}
+	if in.Notes != nil {
+		patch.Notes = store.Optional[string]{Set: true, Value: in.Notes}
+	}
+	if in.TagIDs != nil {
+		tags := *in.TagIDs
+		patch.TagIDs = store.Optional[[]string]{Set: true, Value: &tags}
+	}
+	if err := d.Store.UpdateDocument(ctx, in.DocumentID, patch); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, docOut{}, errors.New("document not found")
+		}
+		return nil, docOut{}, err
+	}
+	out, err := d.loadDoc(ctx, in.DocumentID)
+	return nil, out, err
+}
+
+type tagsOut struct {
+	Items []tagItem `json:"items"`
+}
+
+type tagItem struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+func (d Deps) listTags(ctx context.Context, req *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, tagsOut, error) {
+	if _, err := actorFrom(req); err != nil {
+		return nil, tagsOut{}, err
+	}
+	tags, err := d.Store.ListTags(ctx)
+	if err != nil {
+		return nil, tagsOut{}, err
+	}
+	items := make([]tagItem, 0, len(tags))
+	for _, t := range tags {
+		items = append(items, tagItem{ID: t.ID, Name: t.Name, Color: t.Color})
+	}
+	return nil, tagsOut{Items: items}, nil
+}
+
+type uploadIn struct {
+	Filename      string `json:"filename"`
+	ContentBase64 string `json:"contentBase64"`
+	Title         string `json:"title,omitempty"`
+}
+
+type uploadOut struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+func (d Deps) uploadDocument(ctx context.Context, req *mcpsdk.CallToolRequest, in uploadIn) (*mcpsdk.CallToolResult, uploadOut, error) {
+	who, err := actorFrom(req)
+	if err != nil {
+		return nil, uploadOut{}, err
+	}
+	if err := who.write(); err != nil {
+		return nil, uploadOut{}, err
+	}
+	if d.Ingest == nil {
+		return nil, uploadOut{}, errors.New("upload is not available")
+	}
+	name := path.Base(strings.TrimSpace(in.Filename))
+	if name == "" || name == "." || name == "/" {
+		return nil, uploadOut{}, errors.New("filename is required")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.ContentBase64))
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(strings.TrimSpace(in.ContentBase64))
+	}
+	if err != nil {
+		return nil, uploadOut{}, errors.New("contentBase64 is not valid base64")
+	}
+	if len(raw) == 0 {
+		return nil, uploadOut{}, errors.New("file is empty")
+	}
+	if len(raw) > 32<<20 {
+		return nil, uploadOut{}, errors.New("file exceeds 32MB")
+	}
+	doc, err := d.Ingest.IngestReader(ctx, bytes.NewReader(raw), name, ingest.Options{
+		Title: in.Title, OwnerID: &who.UserID, Source: "api", SourceDetail: "mcp",
+	})
+	if err != nil {
+		return nil, uploadOut{}, err
+	}
+	return nil, uploadOut{ID: doc.ID, Title: doc.Title}, nil
+}
+
+type askIn struct {
+	Message        string `json:"message"`
+	ConversationID string `json:"conversationId,omitempty"`
+}
+
+func (d Deps) askArchive(ctx context.Context, req *mcpsdk.CallToolRequest, in askIn) (*mcpsdk.CallToolResult, ai.ChatResult, error) {
+	who, err := actorFrom(req)
+	if err != nil {
+		return nil, ai.ChatResult{}, err
+	}
+	if d.AI == nil {
+		return nil, ai.ChatResult{}, errors.New("ai is not configured")
+	}
+	res, err := d.AI.Chat(ctx, who.UserID, strings.TrimSpace(in.ConversationID), in.Message)
+	if err != nil {
+		return nil, ai.ChatResult{}, err
+	}
+	return nil, res, nil
+}
+
+type expiringIn struct {
+	WithinDays int `json:"withinDays,omitempty"`
+	Limit      int `json:"limit,omitempty"`
+}
+
+type expiringOut struct {
+	Items []store.ExpiringField `json:"items"`
+}
+
+func (d Deps) listExpiring(ctx context.Context, req *mcpsdk.CallToolRequest, in expiringIn) (*mcpsdk.CallToolResult, expiringOut, error) {
+	if _, err := actorFrom(req); err != nil {
+		return nil, expiringOut{}, err
+	}
+	days := in.WithinDays
+	if days < 1 {
+		days = 90
+	}
+	if days > 3650 {
+		days = 3650
+	}
+	if in.Limit < 1 {
+		in.Limit = 50
+	}
+	if in.Limit > 200 {
+		in.Limit = 200
+	}
+	today := time.Now().UTC()
+	items, err := d.Store.ListExpiring(ctx, today.Format("2006-01-02"), today.AddDate(0, 0, days).Format("2006-01-02"), in.Limit)
+	if err != nil {
+		return nil, expiringOut{}, err
+	}
+	if items == nil {
+		items = []store.ExpiringField{}
+	}
+	return nil, expiringOut{Items: items}, nil
+}
