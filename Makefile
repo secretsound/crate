@@ -31,13 +31,17 @@ test:
 
 ## test-pg: tests against SQLite and a throwaway Postgres container
 test-pg: pg-up
-	CRATE_TEST_POSTGRES_URL="$(PG_URL)" go test -race -count=1 ./...
+	CRATE_TEST_POSTGRES_URL="$(PG_URL)" go test -race -count=1 -p 1 ./...
 
 pg-up:
-	@docker inspect crate-test-pg >/dev/null 2>&1 || \
+	@# A stopped or half-dead leftover container made the readiness loop spin forever; replace it.
+	@if [ "$$(docker inspect -f '{{.State.Running}}' crate-test-pg 2>/dev/null)" != "true" ]; then \
+		docker rm -f crate-test-pg >/dev/null 2>&1 || true; \
 		docker run -d --rm --name crate-test-pg -e POSTGRES_USER=crate -e POSTGRES_PASSWORD=crate \
-			-e POSTGRES_DB=crate -p 55432:5432 postgres:17-alpine >/dev/null
-	@until docker exec crate-test-pg pg_isready -U crate >/dev/null 2>&1; do sleep 0.5; done
+			-e POSTGRES_DB=crate -p 55432:5432 postgres:17-alpine >/dev/null; \
+	fi
+	@for i in $$(seq 1 120); do docker exec crate-test-pg pg_isready -U crate >/dev/null 2>&1 && exit 0; sleep 0.5; done; \
+		echo "postgres did not become ready" >&2; exit 1
 
 pg-down:
 	-docker rm -f crate-test-pg
