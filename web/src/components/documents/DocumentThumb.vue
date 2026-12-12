@@ -26,7 +26,7 @@ watch(src, () => {
 <template>
   <div :class="cn('relative overflow-hidden bg-muted', props.class)">
     <img
-      v-if="!failed && props.doc.status !== 'pending'"
+      v-if="!failed && !pending"
       :src="src"
       alt=""
       loading="lazy"
@@ -43,7 +43,7 @@ watch(src, () => {
       @error="failed = true"
     />
     <div
-      v-if="failed || props.doc.status === 'pending' || !loaded"
+      v-if="failed || pending || !loaded"
       class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-subtle-foreground"
     >
       <Spinner v-if="pending" class="size-5" />
