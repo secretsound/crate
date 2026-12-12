@@ -1,0 +1,22 @@
+# Local runtime data
+/data/
+crate.yaml
+
+# Build output
+/bin/
+/dist/
+/crate
+*.test
+*.out
+coverage.*
+
+# Frontend (built assets are embedded at build time)
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

@@ -1,0 +1,623 @@
+package store
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page_count, d.checksum, d.status, d.error,
+	d.folder_id, d.correspondent_id, d.document_type_id, d.asn, d.document_date, d.notes,
+	d.original_key, d.archive_key, d.thumbnail_key, d.owner_id, d.created_at, d.updated_at, d.deleted_at`
+
+type scanner interface{ Scan(...any) error }
+
+func scanDocument(row scanner, extra ...any) (*Document, error) {
+	var (
+		d                Document
+		pageCount        *int64
+		ct, ut, deletedT nullTime
+	)
+	dest := []any{&d.ID, &d.Title, &d.OriginalFilename, &d.MimeType, &d.Size, &pageCount, &d.Checksum, &d.Status, &d.Error,
+		&d.FolderID, &d.CorrespondentID, &d.DocumentTypeID, &d.ASN, &d.DocumentDate, &d.Notes,
+		&d.OriginalKey, &d.ArchiveKey, &d.ThumbnailKey, &d.OwnerID, &ct, &ut, &deletedT}
+	dest = append(dest, extra...)
+	if err := row.Scan(dest...); err != nil {
+		return nil, mapErr(err)
+	}
+	if pageCount != nil {
+		n := int(*pageCount)
+		d.PageCount = &n
+	}
+	d.CreatedAt, d.UpdatedAt, d.DeletedAt = ct.Time, ut.Time, deletedT.ptr()
+	d.HasArchive = d.ArchiveKey != nil && *d.ArchiveKey != ""
+	d.TagIDs = []string{}
+	return &d, nil
+}
+
+// CreateDocument inserts d, filling ID and timestamps when unset.
+func (s *Store) CreateDocument(ctx context.Context, d *Document) error {
+	if d.ID == "" {
+		d.ID = NewID()
+	}
+	t := now()
+	d.CreatedAt, d.UpdatedAt = t, t
+	if d.Status == "" {
+		d.Status = StatusPending
+	}
+	if d.TagIDs == nil {
+		d.TagIDs = []string{}
+	}
+	_, err := s.r.exec(ctx, `INSERT INTO documents (id, title, original_filename, mime_type, size, page_count, checksum, status, error,
+			folder_id, correspondent_id, document_type_id, asn, document_date, notes, content, original_key, archive_key, thumbnail_key,
+			owner_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)`,
+		d.ID, d.Title, d.OriginalFilename, d.MimeType, d.Size, d.PageCount, d.Checksum, string(d.Status), d.Error,
+		d.FolderID, d.CorrespondentID, d.DocumentTypeID, d.ASN, d.DocumentDate, d.Notes, d.OriginalKey, d.ArchiveKey, d.ThumbnailKey,
+		d.OwnerID, s.ts(t), s.ts(t))
+	return mapErr(err)
+}
+
+// GetDocument returns a document (including trashed ones) with its tag IDs.
+func (s *Store) GetDocument(ctx context.Context, id string) (*Document, error) {
+	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ?`, id))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadTags(ctx, []*Document{d}); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// FindByChecksum returns a live (non-trashed) document with the checksum.
+func (s *Store) FindByChecksum(ctx context.Context, checksum string) (*Document, error) {
+	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d
+		WHERE d.checksum = ? AND d.deleted_at IS NULL ORDER BY d.created_at LIMIT 1`, checksum))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadTags(ctx, []*Document{d}); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// GetDocumentContent returns the extracted text of a document.
+func (s *Store) GetDocumentContent(ctx context.Context, id string) (string, error) {
+	var c string
+	err := s.r.queryRow(ctx, `SELECT content FROM documents WHERE id = ?`, id).Scan(&c)
+	return c, mapErr(err)
+}
+
+func (s *Store) loadTags(ctx context.Context, docs []*Document) error {
+	if len(docs) == 0 {
+		return nil
+	}
+	byID := make(map[string]*Document, len(docs))
+	ids := make([]any, 0, len(docs))
+	for _, d := range docs {
+		byID[d.ID] = d
+		ids = append(ids, d.ID)
+	}
+	rows, err := s.r.query(ctx, `SELECT dt.document_id, dt.tag_id FROM document_tags dt
+		JOIN tags t ON t.id = dt.tag_id
+		WHERE dt.document_id IN (`+placeholders(len(ids))+`) ORDER BY lower(t.name)`, ids...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var docID, tagID string
+		if err := rows.Scan(&docID, &tagID); err != nil {
+			return err
+		}
+		if d := byID[docID]; d != nil {
+			d.TagIDs = append(d.TagIDs, tagID)
+		}
+	}
+	return rows.Err()
+}
+
+// DocumentFilter selects documents for listing.
+type DocumentFilter struct {
+	FolderID        string
+	Unfiled         bool
+	TagID           string
+	CorrespondentID string
+	DocumentTypeID  string
+	Status          string
+	Sort            string // createdAt, -createdAt, title, -title, documentDate, -documentDate
+	Cursor          string
+	Limit           int
+}
+
+// ValidSorts lists accepted DocumentFilter.Sort values.
+var ValidSorts = map[string]bool{
+	"createdAt": true, "-createdAt": true, "title": true, "-title": true, "documentDate": true, "-documentDate": true,
+}
+
+type cursor struct {
+	K  any    `json:"k"`
+	T  bool   `json:"t,omitempty"` // K is an RFC3339 timestamp
+	ID string `json:"id"`
+}
+
+func encodeCursor(c cursor) string {
+	b, _ := json.Marshal(c)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeCursor(s string) (cursor, error) {
+	var c cursor
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return c, fmt.Errorf("%w: bad cursor", ErrInvalidInput)
+	}
+	if err := json.Unmarshal(b, &c); err != nil || c.ID == "" {
+		return c, fmt.Errorf("%w: bad cursor", ErrInvalidInput)
+	}
+	return c, nil
+}
+
+// where accumulates SQL conditions and their arguments.
+type where struct {
+	conds []string
+	args  []any
+}
+
+func (w *where) add(cond string, args ...any) {
+	w.conds = append(w.conds, cond)
+	w.args = append(w.args, args...)
+}
+
+func (w *where) sql() string {
+	if len(w.conds) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(w.conds, " AND ")
+}
+
+// ListDocuments returns a page of live documents, the cursor for the next
+// page (empty when done) and the total number of matches.
+func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Document, string, int, error) {
+	if f.Limit <= 0 {
+		f.Limit = 50
+	}
+	if f.Limit > 200 {
+		f.Limit = 200
+	}
+	if f.Sort == "" {
+		f.Sort = "-createdAt"
+	}
+	if !ValidSorts[f.Sort] {
+		return nil, "", 0, fmt.Errorf("%w: unknown sort %q", ErrInvalidInput, f.Sort)
+	}
+
+	var w where
+	w.add("d.deleted_at IS NULL")
+	switch {
+	case f.FolderID != "":
+		w.add("d.folder_id = ?", f.FolderID)
+	case f.Unfiled:
+		w.add("d.folder_id IS NULL")
+	}
+	if f.TagID != "" {
+		w.add("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND dt.tag_id = ?)", f.TagID)
+	}
+	if f.CorrespondentID != "" {
+		w.add("d.correspondent_id = ?", f.CorrespondentID)
+	}
+	if f.DocumentTypeID != "" {
+		w.add("d.document_type_id = ?", f.DocumentTypeID)
+	}
+	if f.Status != "" {
+		w.add("d.status = ?", f.Status)
+	}
+
+	var total int
+	if err := s.r.queryRow(ctx, `SELECT COUNT(*) FROM documents d`+w.sql(), w.args...).Scan(&total); err != nil {
+		return nil, "", 0, err
+	}
+
+	desc := strings.HasPrefix(f.Sort, "-")
+	var keyExpr string
+	switch strings.TrimPrefix(f.Sort, "-") {
+	case "createdAt":
+		keyExpr = "d.created_at"
+	case "title":
+		keyExpr = "lower(d.title)"
+	case "documentDate":
+		keyExpr = "COALESCE(d.document_date, '')"
+	}
+	op, dir := ">", "ASC"
+	if desc {
+		op, dir = "<", "DESC"
+	}
+	if f.Cursor != "" {
+		c, err := decodeCursor(f.Cursor)
+		if err != nil {
+			return nil, "", 0, err
+		}
+		var k any = c.K
+		if c.T {
+			ks, _ := c.K.(string)
+			t, err := time.Parse(time.RFC3339Nano, ks)
+			if err != nil {
+				return nil, "", 0, fmt.Errorf("%w: bad cursor", ErrInvalidInput)
+			}
+			k = s.ts(t)
+		}
+		w.add(fmt.Sprintf("(%[1]s %[2]s ? OR (%[1]s = ? AND d.id %[2]s ?))", keyExpr, op), k, k, c.ID)
+	}
+
+	q := `SELECT ` + docCols + `, ` + keyExpr + ` FROM documents d` + w.sql() +
+		fmt.Sprintf(" ORDER BY %s %s, d.id %s LIMIT ?", keyExpr, dir, dir)
+	args := append(w.args, f.Limit+1)
+	rows, err := s.r.query(ctx, q, args...)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	defer rows.Close()
+	var (
+		docs []*Document
+		keys []any
+	)
+	for rows.Next() {
+		var key any
+		d, err := scanDocument(rows, &key)
+		if err != nil {
+			return nil, "", 0, err
+		}
+		docs = append(docs, d)
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", 0, err
+	}
+	var next string
+	if len(docs) > f.Limit {
+		docs = docs[:f.Limit]
+		last := docs[len(docs)-1]
+		c := cursor{ID: last.ID}
+		if keyExpr == "d.created_at" {
+			c.K, c.T = last.CreatedAt.Format(time.RFC3339Nano), true
+		} else {
+			switch k := keys[f.Limit-1].(type) {
+			case []byte:
+				c.K = string(k)
+			default:
+				c.K = k
+			}
+		}
+		next = encodeCursor(c)
+	}
+	if err := s.loadTags(ctx, docs); err != nil {
+		return nil, "", 0, err
+	}
+	if docs == nil {
+		docs = []*Document{}
+	}
+	return docs, next, total, nil
+}
+
+// ListTrash returns all trashed documents, most recently deleted first.
+func (s *Store) ListTrash(ctx context.Context) ([]*Document, error) {
+	rows, err := s.r.query(ctx, `SELECT `+docCols+` FROM documents d WHERE d.deleted_at IS NOT NULL ORDER BY d.deleted_at DESC, d.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	docs := []*Document{}
+	for rows.Next() {
+		d, err := scanDocument(rows)
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return docs, s.loadTags(ctx, docs)
+}
+
+// Optional represents a PATCH field: Set reports presence; a nil Value clears.
+type Optional[T any] struct {
+	Set   bool
+	Value *T
+}
+
+// DocumentPatch is a partial document update.
+type DocumentPatch struct {
+	Title           Optional[string]
+	FolderID        Optional[string]
+	CorrespondentID Optional[string]
+	DocumentTypeID  Optional[string]
+	TagIDs          Optional[[]string]
+	DocumentDate    Optional[string]
+	ASN             Optional[int64]
+	Notes           Optional[string]
+}
+
+// UpdateDocument applies p to a document.
+func (s *Store) UpdateDocument(ctx context.Context, id string, p DocumentPatch) error {
+	return s.tx(ctx, func(r runner) error {
+		sets := []string{"updated_at = ?"}
+		args := []any{tsFor(r.d, now())}
+		col := func(name string, set bool, v any) {
+			if set {
+				sets = append(sets, name+" = ?")
+				args = append(args, v)
+			}
+		}
+		if p.Title.Set {
+			if p.Title.Value == nil || strings.TrimSpace(*p.Title.Value) == "" {
+				return fmt.Errorf("%w: title cannot be empty", ErrInvalidInput)
+			}
+			col("title", true, strings.TrimSpace(*p.Title.Value))
+		}
+		col("folder_id", p.FolderID.Set, p.FolderID.Value)
+		col("correspondent_id", p.CorrespondentID.Set, p.CorrespondentID.Value)
+		col("document_type_id", p.DocumentTypeID.Set, p.DocumentTypeID.Value)
+		col("document_date", p.DocumentDate.Set, p.DocumentDate.Value)
+		col("asn", p.ASN.Set, p.ASN.Value)
+		if p.Notes.Set {
+			notes := ""
+			if p.Notes.Value != nil {
+				notes = *p.Notes.Value
+			}
+			col("notes", true, notes)
+		}
+		args = append(args, id)
+		if err := affected(r.exec(ctx, `UPDATE documents SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)); err != nil {
+			return err
+		}
+		if p.TagIDs.Set {
+			var tags []string
+			if p.TagIDs.Value != nil {
+				tags = *p.TagIDs.Value
+			}
+			if err := setDocumentTags(ctx, r, id, tags); err != nil {
+				return err
+			}
+		}
+		if p.Title.Set {
+			return reindexTitle(ctx, r, id)
+		}
+		return nil
+	})
+}
+
+func setDocumentTags(ctx context.Context, r runner, docID string, tagIDs []string) error {
+	if _, err := r.exec(ctx, `DELETE FROM document_tags WHERE document_id = ?`, docID); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, t := range tagIDs {
+		if seen[t] {
+			continue
+		}
+		seen[t] = true
+		if _, err := r.exec(ctx, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, docID, t); err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
+}
+
+// reindexTitle keeps the FTS title in sync after a rename.
+func reindexTitle(ctx context.Context, r runner, id string) error {
+	if r.d == Postgres {
+		_, err := r.exec(ctx, `UPDATE document_search SET title = (SELECT title FROM documents WHERE id = ?) WHERE document_id = ?`, id, id)
+		return err
+	}
+	var title, content string
+	if err := r.queryRow(ctx, `SELECT title, content FROM documents WHERE id = ?`, id).Scan(&title, &content); err != nil {
+		return mapErr(err)
+	}
+	var n int
+	if err := r.queryRow(ctx, `SELECT COUNT(*) FROM documents_fts WHERE document_id = ?`, id).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	if _, err := r.exec(ctx, `DELETE FROM documents_fts WHERE document_id = ?`, id); err != nil {
+		return err
+	}
+	_, err := r.exec(ctx, `INSERT INTO documents_fts (document_id, title, content) VALUES (?, ?, ?)`, id, title, content)
+	return err
+}
+
+// BulkAction is applied to many documents at once.
+type BulkAction struct {
+	IDs             []string
+	Action          string
+	FolderID        *string
+	TagIDs          []string
+	CorrespondentID *string
+	DocumentTypeID  *string
+}
+
+// BulkUpdate applies a bulk action to live documents and returns how many
+// documents were affected.
+func (s *Store) BulkUpdate(ctx context.Context, b BulkAction) (int, error) {
+	if len(b.IDs) == 0 {
+		return 0, nil
+	}
+	var updated int
+	err := s.tx(ctx, func(r runner) error {
+		t := tsFor(r.d, now())
+		in := placeholders(len(b.IDs))
+		ids := toAny(b.IDs)
+		run := func(q string, args ...any) error {
+			res, err := r.exec(ctx, q, append(args, ids...)...)
+			if err != nil {
+				return mapErr(err)
+			}
+			n, _ := res.RowsAffected()
+			updated = int(n)
+			return nil
+		}
+		live := ` WHERE deleted_at IS NULL AND id IN (` + in + `)`
+		switch b.Action {
+		case "delete":
+			return run(`UPDATE documents SET deleted_at = ?, updated_at = ?`+live, t, t)
+		case "move":
+			return run(`UPDATE documents SET folder_id = ?, updated_at = ?`+live, b.FolderID, t)
+		case "setCorrespondent":
+			return run(`UPDATE documents SET correspondent_id = ?, updated_at = ?`+live, b.CorrespondentID, t)
+		case "setDocumentType":
+			return run(`UPDATE documents SET document_type_id = ?, updated_at = ?`+live, b.DocumentTypeID, t)
+		case "addTags", "removeTags":
+			if len(b.TagIDs) == 0 {
+				return fmt.Errorf("%w: tagIds required", ErrInvalidInput)
+			}
+			liveIDs, err := filterLive(ctx, r, b.IDs)
+			if err != nil {
+				return err
+			}
+			for _, docID := range liveIDs {
+				for _, tagID := range b.TagIDs {
+					var err error
+					if b.Action == "addTags" {
+						var exists int
+						if err = r.queryRow(ctx, `SELECT COUNT(*) FROM document_tags WHERE document_id = ? AND tag_id = ?`, docID, tagID).Scan(&exists); err == nil && exists == 0 {
+							_, err = r.exec(ctx, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, docID, tagID)
+						}
+					} else {
+						_, err = r.exec(ctx, `DELETE FROM document_tags WHERE document_id = ? AND tag_id = ?`, docID, tagID)
+					}
+					if err != nil {
+						return mapErr(err)
+					}
+				}
+				if _, err := r.exec(ctx, `UPDATE documents SET updated_at = ? WHERE id = ?`, t, docID); err != nil {
+					return err
+				}
+			}
+			updated = len(liveIDs)
+			return nil
+		}
+		return fmt.Errorf("%w: unknown action %q", ErrInvalidInput, b.Action)
+	})
+	return updated, err
+}
+
+func filterLive(ctx context.Context, r runner, ids []string) ([]string, error) {
+	rows, err := r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND id IN (`+placeholders(len(ids))+`)`, toAny(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// TrashDocument soft-deletes a live document.
+func (s *Store) TrashDocument(ctx context.Context, id string) error {
+	t := s.ts(now())
+	return affected(s.r.exec(ctx, `UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, t, t, id))
+}
+
+// RestoreDocument brings a trashed document back.
+func (s *Store) RestoreDocument(ctx context.Context, id string) error {
+	return affected(s.r.exec(ctx, `UPDATE documents SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`, s.ts(now()), id))
+}
+
+// PurgeDocument permanently deletes a trashed document row and its index
+// entry. It returns the deleted document so callers can clean up files.
+func (s *Store) PurgeDocument(ctx context.Context, id string) (*Document, error) {
+	var d *Document
+	err := s.tx(ctx, func(r runner) error {
+		var err error
+		d, err = scanDocument(r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND d.deleted_at IS NOT NULL`, id))
+		if err != nil {
+			return err
+		}
+		if r.d == SQLite {
+			if _, err := r.exec(ctx, `DELETE FROM documents_fts WHERE document_id = ?`, id); err != nil {
+				return err
+			}
+		}
+		if _, err := r.exec(ctx, `DELETE FROM jobs WHERE document_id = ?`, id); err != nil {
+			return err
+		}
+		_, err = r.exec(ctx, `DELETE FROM documents WHERE id = ?`, id)
+		return err
+	})
+	return d, err
+}
+
+// TrashedBefore returns IDs of documents trashed before t.
+func (s *Store) TrashedBefore(ctx context.Context, t time.Time) ([]string, error) {
+	rows, err := s.r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NOT NULL AND deleted_at < ?`, s.ts(t))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// CountKeyRefs counts documents (live or trashed) referencing a storage key.
+func (s *Store) CountKeyRefs(ctx context.Context, key string) (int, error) {
+	var n int
+	err := s.r.queryRow(ctx, `SELECT COUNT(*) FROM documents WHERE original_key = ? OR archive_key = ? OR thumbnail_key = ?`, key, key, key).Scan(&n)
+	return n, err
+}
+
+// SetDocumentStatus updates processing status and error message.
+func (s *Store) SetDocumentStatus(ctx context.Context, id string, status DocumentStatus, errMsg *string) error {
+	_, err := s.r.exec(ctx, `UPDATE documents SET status = ?, error = ?, updated_at = ? WHERE id = ?`, string(status), errMsg, s.ts(now()), id)
+	return err
+}
+
+// ProcessingResult carries pipeline outputs.
+type ProcessingResult struct {
+	Content      string
+	PageCount    *int
+	ArchiveKey   *string
+	ThumbnailKey *string
+	MimeType     string
+}
+
+// SaveProcessingResult stores pipeline outputs, indexes the text and marks
+// the document ready.
+func (s *Store) SaveProcessingResult(ctx context.Context, id string, res ProcessingResult) error {
+	if err := s.tx(ctx, func(r runner) error {
+		q := `UPDATE documents SET content = ?, page_count = ?, archive_key = ?, thumbnail_key = ?, status = ?, error = NULL, updated_at = ?`
+		args := []any{res.Content, res.PageCount, res.ArchiveKey, res.ThumbnailKey, string(StatusReady), tsFor(r.d, now())}
+		if res.MimeType != "" {
+			q += `, mime_type = ?`
+			args = append(args, res.MimeType)
+		}
+		args = append(args, id)
+		return affected(r.exec(ctx, q+` WHERE id = ?`, args...))
+	}); err != nil {
+		return err
+	}
+	d, err := s.GetDocument(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.Search.Index(ctx, id, d.Title, res.Content)
+}
