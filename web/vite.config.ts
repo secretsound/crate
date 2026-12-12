@@ -10,10 +10,11 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const mock = env.VITE_MOCK === '1' || env.VITE_MOCK === 'true'
   const isTest = !!process.env.VITEST
+  const isStorybook = process.argv.some((a) => /histoire/.test(a))
 
   const plugins: PluginOption[] = [vue(), tailwindcss()]
   if (mock) plugins.push(crateMock({ needsSetup: env.VITE_MOCK_SETUP === '1' }))
-  if (!isTest) {
+  if (!isTest && !isStorybook) {
     plugins.push(
       VitePWA({
         strategies: 'injectManifest',
