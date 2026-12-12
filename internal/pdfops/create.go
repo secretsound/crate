@@ -30,8 +30,8 @@ const (
 	fontSize      = 10.0
 	lineHeight    = 13.0
 	charWidth     = 6.0 // Courier advance width at 10pt
-	charsPerLine  = 80 // (pageW - 2*marginX) / charWidth, rounded down
-	linesPerPage  = 55 // (pageH - 2*marginY) / lineHeight, rounded down
+	charsPerLine  = 80  // (pageW - 2*marginX) / charWidth, rounded down
+	linesPerPage  = 55  // (pageH - 2*marginY) / lineHeight, rounded down
 	maxTextPages  = 2000
 	tabWidthChars = 4
 )

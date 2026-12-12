@@ -166,8 +166,13 @@ func TestDateReachedCustomField(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := e.SweepRule(ctx, mustRule(t, e, "Field date")); err != nil || n != 1 {
+	// Create also sweeps in the background, so either sweep may claim the date.
+	if n, err := e.SweepRule(ctx, mustRule(t, e, "Field date")); err != nil || n > 1 {
 		t.Fatalf("first = %d %v", n, err)
+	}
+	var fired int
+	if err := st.QueryRow(ctx, `SELECT COUNT(*) FROM automation_date_fired`).Scan(&fired); err != nil || fired != 1 {
+		t.Fatalf("claims = %d %v", fired, err)
 	}
 	if n, err := e.SweepDates(ctx); err != nil || n != 0 {
 		t.Fatalf("second = %d %v", n, err)
