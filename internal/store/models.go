@@ -83,6 +83,20 @@ type Document struct {
 	Source       string          `json:"source"`
 	SourceDetail string          `json:"sourceDetail"`
 	PaymentInfo  json.RawMessage `json:"paymentInfo,omitempty"`
+	// NeedsReview is set on ingest and cleared when the user marks the
+	// document done in the inbox review queue.
+	NeedsReview         bool    `json:"needsReview"`
+	ToCorrespondentID   *string `json:"toCorrespondentId"`
+	PersonIDs           []string `json:"personIds"`
+	PossibleDuplicateOf *string `json:"possibleDuplicateOf"`
+	CurrentVersion      int     `json:"currentVersion"`
+	// Fields maps custom field IDs to typed values (see FieldValue).
+	Fields map[string]any `json:"fields"`
+	// MissingFields lists required field IDs (from the Kind) without a value.
+	MissingFields []string `json:"missingFields"`
+	// SupersededBy is the newest document that supersedes this one.
+	SupersededBy *string `json:"supersededBy"`
+	VersionKey   *string `json:"-"`
 
 	OriginalKey  string  `json:"-"`
 	ArchiveKey   *string `json:"-"`

@@ -28,7 +28,7 @@ func (s *Store) ClaimJob(ctx context.Context) (*Job, error) {
 		lock = " FOR UPDATE SKIP LOCKED"
 	}
 	row := s.r.queryRow(ctx, `UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_at = ?, updated_at = ?
-		WHERE id = (SELECT id FROM jobs WHERE status = 'pending' AND run_at <= ? ORDER BY run_at, id LIMIT 1`+lock+`)
+		WHERE id = (SELECT id FROM jobs WHERE status = 'pending' AND run_at <= ? ORDER BY priority DESC, run_at, id LIMIT 1`+lock+`)
 		RETURNING id, type, payload, status, document_id, attempts, max_attempts, last_error, run_at`, t, t, t)
 	var (
 		j       Job

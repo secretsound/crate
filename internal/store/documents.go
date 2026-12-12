@@ -12,7 +12,8 @@ import (
 const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page_count, d.checksum, d.status, d.error,
 	d.folder_id, d.correspondent_id, d.document_type_id, d.asn, d.document_date, d.notes,
 	d.original_key, d.archive_key, d.thumbnail_key, d.owner_id, d.created_at, d.updated_at, d.deleted_at,
-	d.source, d.source_detail, d.payment_info`
+	d.source, d.source_detail, d.payment_info,
+	d.needs_review, d.to_correspondent_id, d.possible_duplicate_of, d.version_key, d.current_version`
 
 type scanner interface{ Scan(...any) error }
 
@@ -26,7 +27,8 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 	dest := []any{&d.ID, &d.Title, &d.OriginalFilename, &d.MimeType, &d.Size, &pageCount, &d.Checksum, &d.Status, &d.Error,
 		&d.FolderID, &d.CorrespondentID, &d.DocumentTypeID, &d.ASN, &d.DocumentDate, &d.Notes,
 		&d.OriginalKey, &d.ArchiveKey, &d.ThumbnailKey, &d.OwnerID, &ct, &ut, &deletedT,
-		&d.Source, &d.SourceDetail, &paymentInfo}
+		&d.Source, &d.SourceDetail, &paymentInfo,
+		&d.NeedsReview, &d.ToCorrespondentID, &d.PossibleDuplicateOf, &d.VersionKey, &d.CurrentVersion}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, mapErr(err)
@@ -41,6 +43,7 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 	d.CreatedAt, d.UpdatedAt, d.DeletedAt = ct.Time, ut.Time, deletedT.ptr()
 	d.HasArchive = d.ArchiveKey != nil && *d.ArchiveKey != ""
 	d.TagIDs = []string{}
+	d.PersonIDs = []string{}
 	return &d, nil
 }
 
@@ -133,7 +136,11 @@ func (s *Store) loadTags(ctx context.Context, docs []*Document) error {
 			d.TagIDs = append(d.TagIDs, tagID)
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	return s.loadOrganize(ctx, docs)
 }
 
 // DocumentFilter selects documents for listing.
@@ -145,9 +152,10 @@ type DocumentFilter struct {
 	CorrespondentID string
 	DocumentTypeID  string
 	Status          string
-	Sort            string // createdAt, -createdAt, title, -title, documentDate, -documentDate
+	Sort            string // createdAt, -createdAt, title, -title, documentDate, -documentDate, [-]field.<key>
 	Cursor          string
 	Limit           int
+	Org             OrgFilter
 }
 
 // ValidSorts lists accepted DocumentFilter.Sort values.
@@ -208,7 +216,7 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 	if f.Sort == "" {
 		f.Sort = "-createdAt"
 	}
-	if !ValidSorts[f.Sort] {
+	if !ValidSorts[f.Sort] && !IsFieldSort(f.Sort) {
 		return nil, "", 0, fmt.Errorf("%w: unknown sort %q", ErrInvalidInput, f.Sort)
 	}
 
@@ -235,6 +243,9 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 	if f.Status != "" {
 		w.add("d.status = ?", f.Status)
 	}
+	if err := s.applyOrgFilter(ctx, &w, f.Org); err != nil {
+		return nil, "", 0, err
+	}
 
 	var total int
 	if err := s.r.queryRow(ctx, `SELECT COUNT(*) FROM documents d`+w.sql(), w.args...).Scan(&total); err != nil {
@@ -250,6 +261,11 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 		keyExpr = "lower(d.title)"
 	case "documentDate":
 		keyExpr = "COALESCE(d.document_date, '')"
+	default:
+		var ferr error
+		if keyExpr, ferr = s.fieldSortExpr(ctx, strings.TrimPrefix(f.Sort, "-")); ferr != nil {
+			return nil, "", 0, ferr
+		}
 	}
 	op, dir := ">", "ASC"
 	if desc {
@@ -359,6 +375,7 @@ type DocumentPatch struct {
 	DocumentDate    Optional[string]
 	ASN             Optional[int64]
 	Notes           Optional[string]
+	Org             OrgPatch
 }
 
 // UpdateDocument applies p to a document.
@@ -402,6 +419,9 @@ func (s *Store) UpdateDocument(ctx context.Context, id string, p DocumentPatch) 
 			if err := setDocumentTags(ctx, r, id, tags); err != nil {
 				return err
 			}
+		}
+		if err := applyOrgPatch(ctx, r, id, p.Org); err != nil {
+			return err
 		}
 		if p.Title.Set {
 			return reindexTitle(ctx, r, id)
@@ -599,7 +619,8 @@ func (s *Store) TrashedBefore(ctx context.Context, t time.Time) ([]string, error
 // CountKeyRefs counts documents (live or trashed) referencing a storage key.
 func (s *Store) CountKeyRefs(ctx context.Context, key string) (int, error) {
 	var n int
-	err := s.r.queryRow(ctx, `SELECT COUNT(*) FROM documents WHERE original_key = ? OR archive_key = ? OR thumbnail_key = ?`, key, key, key).Scan(&n)
+	err := s.r.queryRow(ctx, `SELECT (SELECT COUNT(*) FROM documents WHERE original_key = ? OR archive_key = ? OR thumbnail_key = ?)
+		+ (SELECT COUNT(*) FROM document_versions WHERE file_key = ?)`, key, key, key, key).Scan(&n)
 	return n, err
 }
 
