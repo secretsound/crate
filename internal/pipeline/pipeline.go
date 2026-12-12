@@ -41,6 +41,16 @@ type Options struct {
 	OCRLanguages string // default tesseract languages, e.g. "eng+deu"
 	LowResource  bool
 	ThumbWidth   int
+	// Passwords returns saved passwords to try on encrypted PDFs.
+	Passwords func(ctx context.Context) []string
+}
+
+// Hooks let other packages take over parts of processing.
+type Hooks struct {
+	// BeforeProcess runs after the source file is available locally. If it
+	// reports handled, the regular pipeline is skipped (e.g. ZIP archives
+	// that are unpacked into separate documents).
+	BeforeProcess func(ctx context.Context, doc *store.Document, srcPath string) (handled bool, err error)
 }
 
 // Processor runs the pipeline for one document per job.
@@ -51,7 +61,11 @@ type Processor struct {
 	tools   Tools
 	log     *slog.Logger
 	opts    Options
+	hooks   Hooks
 }
+
+// SetHooks installs processing hooks. Call before the queue runs.
+func (p *Processor) SetHooks(h Hooks) { p.hooks = h }
 
 func New(s *store.Store, st storage.Storage, b *events.Broker, tools Tools, log *slog.Logger, opts Options) *Processor {
 	if opts.ThumbWidth <= 0 {
@@ -155,13 +169,39 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 	}
 	defer os.RemoveAll(work)
 
-	src, err := p.localFile(ctx, doc.OriginalKey, work)
+	srcKey, mime := doc.OriginalKey, doc.MimeType
+	if doc.VersionKey != nil && *doc.VersionKey != "" {
+		// Edited versions (page edits, splits, merges) are always PDFs.
+		srcKey, mime = *doc.VersionKey, "application/pdf"
+	}
+	src, err := p.localFile(ctx, srcKey, work)
 	if err != nil {
 		return fmt.Errorf("open original: %w", err)
 	}
+	if p.hooks.BeforeProcess != nil {
+		if handled, err := p.hooks.BeforeProcess(ctx, doc, src); handled || err != nil {
+			return err
+		}
+	}
+	plog := func(level, stage, msg string) {
+		_ = p.store.LogProcessing(ctx, doc.ID, &job.ID, level, stage, msg)
+	}
+	plog("info", events.StageQueued, fmt.Sprintf("processing started (attempt %d)", job.Attempts))
 
+	conv := p.convert(ctx, log, src, mime, doc.OriginalFilename, work)
+	if conv.note != "" {
+		plog("info", "convert", conv.note)
+	}
+	if conv.pdf == "" && doc.VersionKey != nil && conv.kind == kindPDF {
+		// Use a copy of the edited version as the archive when OCR is off
+		// or unavailable; PutFile moves files and src may be the stored one.
+		if cp, err := copyInto(conv.path, work, "version.pdf"); err == nil {
+			conv.pdf = cp
+		}
+	}
+	src = conv.path
 	res := store.ProcessingResult{}
-	k := kindOf(doc.MimeType)
+	k := conv.kind
 
 	// 1. Text extraction.
 	progress(events.StageExtracting, 10)
@@ -180,18 +220,26 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 
 	// 2. OCR into an archival PDF/A.
 	thumbSrc, thumbKind := src, k
+	var pdfLocal string // PDF rendition used for the page model
+	if k == kindPDF {
+		pdfLocal = src
+	}
 	if k == kindPDF || k == kindImage {
 		progress(events.StageOCR, 30)
 		ocr := p.loadOCRSettings(ctx)
 		archive, text := p.ocr(ctx, log, src, k, ocr, work)
 		if archive != "" {
+			if conv.pdf != "" {
+				conv.pdf = "" // OCR output supersedes the plain conversion
+			}
 			key := storage.ArchiveKey(doc.ID)
 			if err := p.storage.PutFile(ctx, key, archive); err != nil {
 				return fmt.Errorf("store archive: %w", err)
 			}
 			res.ArchiveKey = &key
+			plog("info", events.StageOCR, "OCR finished; archive PDF created")
 			if local, err := p.localFile(ctx, key, work); err == nil {
-				thumbSrc, thumbKind = local, kindPDF
+				thumbSrc, thumbKind, pdfLocal = local, kindPDF, local
 				if t := p.pdfText(ctx, log, local); len(strings.TrimSpace(t)) > len(strings.TrimSpace(res.Content)) {
 					res.Content = t
 				}
@@ -199,13 +247,31 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 					res.PageCount = p.pdfPageCount(ctx, local)
 				}
 			}
+		} else if ocr.Mode != "off" && !p.tools.OCRAvailable() {
+			plog("info", events.StageOCR, "OCR skipped: ocrmypdf is not installed")
 		}
 		if text != "" && strings.TrimSpace(res.Content) == "" {
 			res.Content = text
 		}
 	}
+	if res.ArchiveKey == nil && conv.pdf != "" {
+		key := storage.ArchiveKey(doc.ID)
+		if err := p.storage.PutFile(ctx, key, conv.pdf); err != nil {
+			return fmt.Errorf("store archive: %w", err)
+		}
+		res.ArchiveKey = &key
+		if local, err := p.localFile(ctx, key, work); err == nil {
+			thumbSrc, thumbKind, pdfLocal = local, kindPDF, local
+			if t := p.pdfText(ctx, log, local); strings.TrimSpace(res.Content) == "" {
+				res.Content = t
+			}
+			if pc := p.pdfPageCount(ctx, local); pc != nil {
+				res.PageCount = pc
+			}
+		}
+	}
 
-	// 3. Thumbnail.
+	// 3. Thumbnails and page model.
 	progress(events.StageThumbnail, 75)
 	if thumb, ext := p.thumbnail(ctx, log, thumbSrc, thumbKind, work); thumb != "" {
 		key := storage.ThumbnailKey(doc.ID, ext)
@@ -213,6 +279,23 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 			return fmt.Errorf("store thumbnail: %w", err)
 		}
 		res.ThumbnailKey = &key
+	} else {
+		plog("warn", events.StageThumbnail, "no thumbnail could be rendered for this file type")
+	}
+	imgPath := ""
+	if pdfLocal == "" && k == kindImage {
+		imgPath = src
+	}
+	pages, firstImg := p.buildPages(ctx, log, doc.ID, pdfLocal, imgPath, normalizeText(res.Content), work)
+	if pages != nil {
+		p.dropStalePageThumbs(ctx, doc.ID, len(pages))
+		if err := p.store.ReplacePages(ctx, doc.ID, pages); err != nil {
+			log.Warn("save pages", "err", err)
+		}
+		if res.PageCount == nil || *res.PageCount != len(pages) {
+			n := len(pages)
+			res.PageCount = &n
+		}
 	}
 
 	// 4. Index and finish.
@@ -221,9 +304,15 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 	if err := p.store.SaveProcessingResult(ctx, doc.ID, res); err != nil {
 		return err
 	}
+	p.fingerprint(ctx, log, doc, firstImg, res.Content)
+	if first, err := p.store.EnsureOriginalVersion(ctx, doc); err == nil && first {
+		_, _ = p.store.SetNeedsReview(ctx, []string{doc.ID}, true)
+	}
+	plog("info", events.StageDone, fmt.Sprintf("done: %d pages, %d characters of text", len(pages), len(res.Content)))
 	progress(events.StageDone, 100)
 	p.broker.Document("updated", doc.ID)
-	log.Info("document processed", "chars", len(res.Content), "archive", res.ArchiveKey != nil, "thumbnail", res.ThumbnailKey != nil)
+	p.broker.Emit(events.DomainEvent{Type: events.DocumentProcessed, DocumentID: doc.ID, Source: doc.Source})
+	log.Info("document processed", "chars", len(res.Content), "archive", res.ArchiveKey != nil, "thumbnail", res.ThumbnailKey != nil, "pages", len(pages))
 	return nil
 }
 
@@ -238,6 +327,11 @@ func (p *Processor) HandleFailure(ctx context.Context, job *store.Job, err error
 		return
 	}
 	msg := err.Error()
+	level := "warn"
+	if final {
+		level = "error"
+	}
+	_ = p.store.LogProcessing(ctx, doc.ID, &job.ID, level, events.StageFailed, msg)
 	ev := events.JobEvent{JobID: job.ID, DocumentID: doc.ID, Filename: doc.OriginalFilename, Error: msg}
 	if final {
 		_ = p.store.SetDocumentStatus(ctx, doc.ID, store.StatusFailed, &msg)
@@ -248,6 +342,9 @@ func (p *Processor) HandleFailure(ctx context.Context, job *store.Job, err error
 	}
 	p.broker.Job(ev)
 	p.broker.Document("updated", doc.ID)
+	if final {
+		p.broker.Emit(events.DomainEvent{Type: events.ProcessingFailed, DocumentID: doc.ID, Source: doc.Source, Error: msg})
+	}
 }
 
 // localFile returns a filesystem path for a storage key, copying into dir
@@ -402,4 +499,36 @@ func normalizeText(s string) string {
 	s = strings.ReplaceAll(s, "\x00", "")
 	s = strings.ReplaceAll(s, "\f", "\n\n")
 	return string(bytes.TrimSpace([]byte(s)))
+}
+
+// copyInto copies src into dir/name and returns the new path.
+func copyInto(src, dir, name string) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	dst := filepath.Join(dir, name)
+	out, err := os.Create(dst)
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return "", err
+	}
+	return dst, out.Close()
+}
+
+// dropStalePageThumbs deletes thumbnails of pages beyond the new count.
+func (p *Processor) dropStalePageThumbs(ctx context.Context, docID string, n int) {
+	old, err := p.store.ListPages(ctx, docID, false)
+	if err != nil {
+		return
+	}
+	for _, pg := range old {
+		if pg.Number > n && pg.ThumbnailKey != nil {
+			_ = p.storage.Delete(ctx, *pg.ThumbnailKey)
+		}
+	}
 }

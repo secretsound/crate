@@ -19,6 +19,10 @@ type Tools struct {
 	Tesseract string
 	Vips      string
 	Magick    string // "magick" (IM7) or "convert" (IM6)
+	// HeifConvert (libheif) converts iPhone HEIC photos.
+	HeifConvert string
+	// Soffice (LibreOffice) converts Office documents; shipped in :full.
+	Soffice string
 }
 
 // DetectTools looks up optional binaries on PATH.
@@ -39,6 +43,9 @@ func DetectTools() Tools {
 		Tesseract: look("tesseract"),
 		Vips:      look("vips"),
 		Magick:    look("magick", "convert"),
+
+		HeifConvert: look("heif-convert", "heif-dec"),
+		Soffice:     look("soffice", "libreoffice"),
 	}
 }
 
