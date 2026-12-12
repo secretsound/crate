@@ -52,6 +52,7 @@ type Broker struct {
 	mu     sync.Mutex
 	subs   map[chan Event]struct{}
 	closed bool
+	hooks  []func(DomainEvent) // see domain.go
 }
 
 func NewBroker() *Broker { return &Broker{subs: map[chan Event]struct{}{}} }
