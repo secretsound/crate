@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -76,6 +77,12 @@ type Document struct {
 	Notes            string         `json:"notes"`
 	DeletedAt        *time.Time     `json:"deletedAt,omitempty"`
 	Duplicate        bool           `json:"duplicate,omitempty"`
+	// Source is how the document arrived: upload, consume, email, cloud,
+	// webdav, ftp, filerequest or api. SourceDetail names the account,
+	// rule, sender or request.
+	Source       string          `json:"source"`
+	SourceDetail string          `json:"sourceDetail"`
+	PaymentInfo  json.RawMessage `json:"paymentInfo,omitempty"`
 
 	OriginalKey  string  `json:"-"`
 	ArchiveKey   *string `json:"-"`

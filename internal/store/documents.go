@@ -11,7 +11,8 @@ import (
 
 const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page_count, d.checksum, d.status, d.error,
 	d.folder_id, d.correspondent_id, d.document_type_id, d.asn, d.document_date, d.notes,
-	d.original_key, d.archive_key, d.thumbnail_key, d.owner_id, d.created_at, d.updated_at, d.deleted_at`
+	d.original_key, d.archive_key, d.thumbnail_key, d.owner_id, d.created_at, d.updated_at, d.deleted_at,
+	d.source, d.source_detail, d.payment_info`
 
 type scanner interface{ Scan(...any) error }
 
@@ -20,13 +21,18 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 		d                Document
 		pageCount        *int64
 		ct, ut, deletedT nullTime
+		paymentInfo      *string
 	)
 	dest := []any{&d.ID, &d.Title, &d.OriginalFilename, &d.MimeType, &d.Size, &pageCount, &d.Checksum, &d.Status, &d.Error,
 		&d.FolderID, &d.CorrespondentID, &d.DocumentTypeID, &d.ASN, &d.DocumentDate, &d.Notes,
-		&d.OriginalKey, &d.ArchiveKey, &d.ThumbnailKey, &d.OwnerID, &ct, &ut, &deletedT}
+		&d.OriginalKey, &d.ArchiveKey, &d.ThumbnailKey, &d.OwnerID, &ct, &ut, &deletedT,
+		&d.Source, &d.SourceDetail, &paymentInfo}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, mapErr(err)
+	}
+	if paymentInfo != nil && *paymentInfo != "" {
+		d.PaymentInfo = json.RawMessage(*paymentInfo)
 	}
 	if pageCount != nil {
 		n := int(*pageCount)
@@ -51,13 +57,21 @@ func (s *Store) CreateDocument(ctx context.Context, d *Document) error {
 	if d.TagIDs == nil {
 		d.TagIDs = []string{}
 	}
+	if d.Source == "" {
+		d.Source = "upload"
+	}
+	var paymentInfo *string
+	if len(d.PaymentInfo) > 0 {
+		p := string(d.PaymentInfo)
+		paymentInfo = &p
+	}
 	_, err := s.r.exec(ctx, `INSERT INTO documents (id, title, original_filename, mime_type, size, page_count, checksum, status, error,
 			folder_id, correspondent_id, document_type_id, asn, document_date, notes, content, original_key, archive_key, thumbnail_key,
-			owner_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)`,
+			owner_id, created_at, updated_at, source, source_detail, payment_info)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		d.ID, d.Title, d.OriginalFilename, d.MimeType, d.Size, d.PageCount, d.Checksum, string(d.Status), d.Error,
 		d.FolderID, d.CorrespondentID, d.DocumentTypeID, d.ASN, d.DocumentDate, d.Notes, d.OriginalKey, d.ArchiveKey, d.ThumbnailKey,
-		d.OwnerID, s.ts(t), s.ts(t))
+		d.OwnerID, s.ts(t), s.ts(t), d.Source, d.SourceDetail, paymentInfo)
 	return mapErr(err)
 }
 
