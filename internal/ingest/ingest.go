@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/jobs"
@@ -31,6 +33,10 @@ type Service struct {
 	broker  *events.Broker
 	log     *slog.Logger
 	tmpDir  string
+
+	mu        sync.Mutex
+	expanders map[string]Expander
+	preStage  PreStage
 }
 
 func New(s *store.Store, st storage.Storage, q *jobs.Queue, b *events.Broker, log *slog.Logger, tmpDir string) *Service {
@@ -92,7 +98,60 @@ type Options struct {
 	Title    string
 	FolderID *string
 	OwnerID  *string
-	Source   string // upload, consume
+	// Source is upload, consume, email, cloud, webdav, ftp, filerequest or api.
+	Source string
+	// SourceDetail names the account, rule, sender or request.
+	SourceDetail    string
+	TagIDs          []string
+	CorrespondentID *string
+	DocumentTypeID  *string
+	Notes           string
+	PaymentInfo     json.RawMessage
+	// SkipExpand stores containers such as .eml files as-is.
+	SkipExpand bool
+	// SkipPreStage queues the pipeline directly, bypassing the pre-stage
+	// (barcode detection) for files that were already split.
+	SkipPreStage bool
+}
+
+// Expander turns a container file (e.g. an .eml) into one or more
+// documents. It must consume sp and returns the primary document.
+type Expander func(ctx context.Context, sp *Spooled, opts Options) (*store.Document, error)
+
+// RegisterExpander handles files of the given MIME type with fn instead of
+// storing them as-is.
+func (s *Service) RegisterExpander(mimeType string, fn Expander) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.expanders == nil {
+		s.expanders = map[string]Expander{}
+	}
+	s.expanders[mimeType] = fn
+}
+
+// PreStage decides whether a new document should first run through another
+// job (e.g. barcode splitting) before the processing pipeline. That job is
+// responsible for calling QueueProcessing afterwards.
+type PreStage func(doc *store.Document) (jobType string, payload any, ok bool)
+
+// SetPreStage installs fn as the pre-stage.
+func (s *Service) SetPreStage(fn PreStage) {
+	s.mu.Lock()
+	s.preStage = fn
+	s.mu.Unlock()
+}
+
+// Store returns the underlying store.
+func (s *Service) Store() *store.Store { return s.store }
+
+// QueueProcessing enqueues the processing pipeline for a document.
+func (s *Service) QueueProcessing(ctx context.Context, doc *store.Document) error {
+	job, err := s.queue.Enqueue(ctx, pipeline.JobType, &doc.ID, pipeline.Payload{DocumentID: doc.ID})
+	if err != nil {
+		return fmt.Errorf("queue processing: %w", err)
+	}
+	s.broker.Job(events.JobEvent{JobID: job.ID, DocumentID: doc.ID, Filename: doc.OriginalFilename, Stage: events.StageQueued})
+	return nil
 }
 
 // ErrEmptyFile is returned for zero-byte files.
@@ -105,6 +164,14 @@ func (s *Service) Ingest(ctx context.Context, sp *Spooled, opts Options) (*store
 	defer sp.Cleanup()
 	if sp.Size == 0 {
 		return nil, ErrEmptyFile
+	}
+	if !opts.SkipExpand {
+		s.mu.Lock()
+		expand := s.expanders[sp.MimeType]
+		s.mu.Unlock()
+		if expand != nil {
+			return expand(ctx, sp, opts)
+		}
 	}
 	if existing, err := s.store.FindByChecksum(ctx, sp.SHA256); err == nil {
 		existing.Duplicate = true
@@ -126,6 +193,10 @@ func (s *Service) Ingest(ctx context.Context, sp *Spooled, opts Options) (*store
 	if title == "" {
 		title = TitleFromFilename(sp.Filename)
 	}
+	source := opts.Source
+	if source == "" {
+		source = "upload"
+	}
 	doc := &store.Document{
 		Title:            title,
 		OriginalFilename: sp.Filename,
@@ -134,26 +205,77 @@ func (s *Service) Ingest(ctx context.Context, sp *Spooled, opts Options) (*store
 		Checksum:         sp.SHA256,
 		Status:           store.StatusPending,
 		FolderID:         opts.FolderID,
+		CorrespondentID:  opts.CorrespondentID,
+		DocumentTypeID:   opts.DocumentTypeID,
+		Notes:            opts.Notes,
 		OriginalKey:      key,
 		OwnerID:          opts.OwnerID,
+		Source:           source,
+		SourceDetail:     opts.SourceDetail,
+		PaymentInfo:      opts.PaymentInfo,
 	}
-	if err := s.store.CreateDocument(ctx, doc); err != nil {
+	err := s.store.CreateDocument(ctx, doc)
+	if errors.Is(err, store.ErrInvalidRef) && (doc.FolderID != nil || doc.CorrespondentID != nil || doc.DocumentTypeID != nil) {
+		// A source may point at a folder or correspondent that was deleted
+		// since; keep the document rather than failing the import.
+		s.log.Warn("ingest target no longer exists; importing unfiled", "file", sp.Filename, "source", source)
+		doc.ID, doc.FolderID, doc.CorrespondentID, doc.DocumentTypeID = "", nil, nil, nil
+		err = s.store.CreateDocument(ctx, doc)
+	}
+	if err != nil {
 		return nil, err
 	}
-	job, err := s.queue.Enqueue(ctx, pipeline.JobType, &doc.ID, pipeline.Payload{DocumentID: doc.ID})
-	if err != nil {
-		return nil, fmt.Errorf("queue processing: %w", err)
+	if len(opts.TagIDs) > 0 {
+		tags := opts.TagIDs
+		if err := s.store.UpdateDocument(ctx, doc.ID, store.DocumentPatch{TagIDs: store.Optional[[]string]{Set: true, Value: &tags}}); err != nil {
+			s.log.Warn("could not assign tags on ingest", "document", doc.ID, "err", err)
+		} else {
+			doc.TagIDs = append([]string(nil), tags...)
+		}
+	}
+	s.mu.Lock()
+	pre := s.preStage
+	s.mu.Unlock()
+	queued := false
+	if pre != nil && !opts.SkipPreStage {
+		if jt, pl, ok := pre(doc); ok {
+			if _, err := s.queue.Enqueue(ctx, jt, &doc.ID, pl); err != nil {
+				return nil, fmt.Errorf("queue %s: %w", jt, err)
+			}
+			s.broker.Job(events.JobEvent{DocumentID: doc.ID, Filename: doc.OriginalFilename, Stage: events.StageQueued})
+			queued = true
+		}
+	}
+	if !queued {
+		if err := s.QueueProcessing(ctx, doc); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.store.Audit(ctx, opts.OwnerID, "document.create", "document", doc.ID, map[string]any{
-		"filename": doc.OriginalFilename, "source": opts.Source,
+		"filename": doc.OriginalFilename, "source": source, "sourceDetail": opts.SourceDetail,
 	}); err != nil {
 		s.log.Warn("audit log", "err", err)
 	}
 	s.broker.Document("created", doc.ID)
-	s.broker.Job(events.JobEvent{JobID: job.ID, DocumentID: doc.ID, Filename: doc.OriginalFilename, Stage: events.StageQueued})
-	s.log.Info("document ingested", "document", doc.ID, "file", doc.OriginalFilename, "mime", doc.MimeType, "source", opts.Source)
+	s.broker.Emit(events.DomainEvent{
+		Type: events.DocumentAdded, DocumentID: doc.ID, Source: source, ActorID: opts.OwnerID,
+		Data: map[string]any{"sourceDetail": opts.SourceDetail, "filename": doc.OriginalFilename, "mimeType": doc.MimeType},
+	})
+	s.log.Info("document ingested", "document", doc.ID, "file", doc.OriginalFilename, "mime", doc.MimeType, "source", source)
 	return doc, nil
 }
+
+// IngestReader spools r and ingests it.
+func (s *Service) IngestReader(ctx context.Context, r io.Reader, filename string, opts Options) (*store.Document, error) {
+	sp, err := s.Spool(r, filename)
+	if err != nil {
+		return nil, err
+	}
+	return s.Ingest(ctx, sp, opts)
+}
+
+// TmpDir is where files are staged.
+func (s *Service) TmpDir() string { return s.tmpDir }
 
 // Purge permanently deletes a trashed document and any stored files no
 // other document references.

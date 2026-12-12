@@ -133,6 +133,9 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	opts := ingest.Options{OwnerID: userIDPtr(r.Context()), Source: "upload"}
+	if kind, _ := r.Context().Value(authKindKey).(authKind); kind == authBearer {
+		opts.Source = "api"
+	}
 	if folderID != "" {
 		if _, err := s.store.GetFolder(r.Context(), folderID); err != nil {
 			if errors.Is(err, store.ErrNotFound) {

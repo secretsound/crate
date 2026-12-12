@@ -99,6 +99,7 @@ require (
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/emersion/go-imap/v2 v2.0.0-beta.10 // indirect
 	github.com/emersion/go-message v0.18.2 // indirect
+	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6 // indirect
 	github.com/emersion/go-vcard v0.0.0-20260618161152-d854b7e0e2d3 // indirect
 	github.com/fclairamb/ftpserverlib v0.35.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
