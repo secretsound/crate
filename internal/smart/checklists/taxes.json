@@ -1,0 +1,111 @@
+{
+  "id": "taxes",
+  "name": "Filing taxes",
+  "description": "Gather the paperwork for your annual tax return.",
+  "items": [
+    {
+      "id": "payslips",
+      "title": "Payslips or income statement",
+      "description": "Annual income statement or your payslips.",
+      "rule": {
+        "kind": "Payslip"
+      }
+    },
+    {
+      "id": "bank",
+      "title": "Bank and interest statements",
+      "description": "Year-end statements showing interest and dividends.",
+      "rule": {
+        "kind": "Bank statement"
+      }
+    },
+    {
+      "id": "tax-forms",
+      "title": "Tax forms from employers and banks",
+      "description": "Forms such as W-2, 1099 or the annual tax certificate.",
+      "rule": {
+        "kind": "Tax form|Tax"
+      }
+    },
+    {
+      "id": "donations",
+      "title": "Donation receipts",
+      "description": "Receipts for charitable donations.",
+      "rule": {
+        "text": "donation|charity"
+      }
+    },
+    {
+      "id": "medical",
+      "title": "Medical expenses",
+      "description": "Invoices and receipts for medical costs.",
+      "rule": {
+        "kind": "Medical record|Medical"
+      }
+    },
+    {
+      "id": "insurance",
+      "title": "Insurance statements",
+      "description": "Premium statements for health, life and other deductible insurance.",
+      "rule": {
+        "kind": "Insurance policy|Insurance"
+      }
+    },
+    {
+      "id": "home",
+      "title": "Mortgage or rent statements",
+      "description": "Interest statements or rent receipts for your home.",
+      "rule": {
+        "text": "mortgage|rent receipt|property tax"
+      }
+    },
+    {
+      "id": "last-return",
+      "title": "Last year's tax return",
+      "description": "Your previous return and the assessment notice.",
+      "rule": {
+        "text": "tax return|assessment|steuerbescheid"
+      }
+    }
+  ],
+  "i18n": {
+    "de": {
+      "name": "Steuererklärung",
+      "description": "Sammle die Unterlagen für deine jährliche Steuererklärung.",
+      "items": {
+        "payslips": {
+          "title": "Gehaltsabrechnungen oder Einkommensnachweis",
+          "description": "Jahresverdienstbescheinigung oder deine Gehaltsabrechnungen."
+        },
+        "bank": {
+          "title": "Bank- und Zinsbescheinigungen",
+          "description": "Jahresauszüge mit Zinsen und Dividenden."
+        },
+        "tax-forms": {
+          "title": "Steuerformulare von Arbeitgebern und Banken",
+          "description": "Formulare wie Lohnsteuerbescheinigung oder Jahressteuerbescheinigung."
+        },
+        "donations": {
+          "title": "Spendenquittungen",
+          "description": "Belege über gemeinnützige Spenden."
+        },
+        "medical": {
+          "title": "Krankheitskosten",
+          "description": "Rechnungen und Belege für medizinische Kosten."
+        },
+        "insurance": {
+          "title": "Versicherungsnachweise",
+          "description": "Beitragsbescheinigungen für Kranken-, Lebens- und andere absetzbare Versicherungen."
+        },
+        "home": {
+          "title": "Hypotheken- oder Mietnachweise",
+          "description": "Zinsbescheinigungen oder Mietbelege für deine Wohnung."
+        },
+        "last-return": {
+          "title": "Steuererklärung des Vorjahres",
+          "description": "Deine letzte Erklärung und der Steuerbescheid."
+        }
+      }
+    }
+  }
+}

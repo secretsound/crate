@@ -1,0 +1,301 @@
+{
+  "id": "us",
+  "name": "United States",
+  "description": "Folders, kinds, fields and tags for US households: banking, federal and state taxes, insurance, vehicles and health.",
+  "country": "US",
+  "sections": {
+    "tags": [
+      {
+        "name": "Tax deductible",
+        "color": "#16a34a"
+      },
+      {
+        "name": "Needs action",
+        "color": "#dc2626"
+      },
+      {
+        "name": "Reimbursable",
+        "color": "#2563eb"
+      },
+      {
+        "name": "Keep forever",
+        "color": "#7c3aed"
+      },
+      {
+        "name": "Warranty",
+        "color": "#d97706"
+      }
+    ],
+    "folders": [
+      "Banking",
+      "Credit Cards",
+      "Investments & Retirement",
+      "Taxes/Federal",
+      "Taxes/State",
+      "Home/Mortgage & Rent",
+      "Home/Utilities",
+      "Insurance",
+      "Health/Medical Bills",
+      "Health/Records",
+      "Vehicles",
+      "Identity",
+      "Employment",
+      "Education"
+    ],
+    "kinds": [
+      "Bank Statement",
+      "Credit Card Statement",
+      "Brokerage Statement",
+      "Pay Stub",
+      "W-2",
+      "1099",
+      "Tax Return",
+      "Property Tax Bill",
+      "Insurance Policy",
+      "Insurance Claim",
+      "Medical Bill",
+      "Explanation of Benefits",
+      "Lease",
+      "Mortgage Statement",
+      "Utility Bill",
+      "Vehicle Title",
+      "Vehicle Registration",
+      "Passport",
+      "Driver License",
+      "Receipt",
+      "Warranty",
+      "Contract"
+    ],
+    "fields": [
+      {
+        "key": "amount",
+        "name": "Amount",
+        "type": "money",
+        "options": {
+          "currency": "USD"
+        }
+      },
+      {
+        "key": "due_date",
+        "name": "Due date",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "expiry_date",
+        "name": "Expiry date",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "renewal_date",
+        "name": "Renewal date",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "account_number",
+        "name": "Account number",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "policy_number",
+        "name": "Policy number",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "claim_number",
+        "name": "Claim number",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "tax_year",
+        "name": "Tax year",
+        "type": "number",
+        "options": {}
+      },
+      {
+        "key": "vin",
+        "name": "VIN",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "document_number",
+        "name": "Document number",
+        "type": "text",
+        "options": {}
+      }
+    ],
+    "kindFields": {
+      "Bank Statement": [
+        {
+          "field": "account_number"
+        }
+      ],
+      "Credit Card Statement": [
+        {
+          "field": "account_number"
+        },
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "Brokerage Statement": [
+        {
+          "field": "account_number"
+        }
+      ],
+      "W-2": [
+        {
+          "field": "tax_year",
+          "required": true
+        }
+      ],
+      "1099": [
+        {
+          "field": "tax_year",
+          "required": true
+        }
+      ],
+      "Tax Return": [
+        {
+          "field": "tax_year",
+          "required": true
+        }
+      ],
+      "Property Tax Bill": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Insurance Policy": [
+        {
+          "field": "policy_number"
+        },
+        {
+          "field": "renewal_date"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Insurance Claim": [
+        {
+          "field": "claim_number"
+        },
+        {
+          "field": "policy_number"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Medical Bill": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "Explanation of Benefits": [
+        {
+          "field": "claim_number"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Lease": [
+        {
+          "field": "expiry_date"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Mortgage Statement": [
+        {
+          "field": "account_number"
+        },
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "Utility Bill": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "account_number"
+        }
+      ],
+      "Vehicle Title": [
+        {
+          "field": "vin"
+        }
+      ],
+      "Vehicle Registration": [
+        {
+          "field": "vin"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Passport": [
+        {
+          "field": "document_number"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Driver License": [
+        {
+          "field": "document_number"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Receipt": [
+        {
+          "field": "amount"
+        }
+      ],
+      "Warranty": [
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Contract": [
+        {
+          "field": "expiry_date"
+        },
+        {
+          "field": "amount"
+        }
+      ]
+    }
+  }
+}

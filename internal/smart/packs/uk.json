@@ -1,0 +1,297 @@
+{
+  "id": "uk",
+  "name": "United Kingdom",
+  "description": "Folders, kinds, fields and tags for UK households: HMRC, council tax, MOT, utilities, pensions and insurance.",
+  "country": "GB",
+  "sections": {
+    "tags": [
+      {
+        "name": "Tax deductible",
+        "color": "#16a34a"
+      },
+      {
+        "name": "Needs action",
+        "color": "#dc2626"
+      },
+      {
+        "name": "Reimbursable",
+        "color": "#2563eb"
+      },
+      {
+        "name": "Keep forever",
+        "color": "#7c3aed"
+      },
+      {
+        "name": "Warranty",
+        "color": "#d97706"
+      }
+    ],
+    "folders": [
+      "Banking",
+      "Credit Cards",
+      "Savings & Pensions",
+      "Tax/HMRC",
+      "Tax/Council Tax",
+      "Home/Mortgage & Rent",
+      "Home/Utilities",
+      "Insurance",
+      "Health",
+      "Vehicles",
+      "Identity",
+      "Employment",
+      "Education"
+    ],
+    "kinds": [
+      "Bank Statement",
+      "Credit Card Statement",
+      "Payslip",
+      "P60",
+      "P45",
+      "Self Assessment",
+      "Tax Code Notice",
+      "Council Tax Bill",
+      "TV Licence",
+      "Energy Bill",
+      "Water Bill",
+      "Broadband & Phone Bill",
+      "Insurance Policy",
+      "Pension Statement",
+      "Tenancy Agreement",
+      "Mortgage Statement",
+      "V5C Logbook",
+      "MOT Certificate",
+      "Passport",
+      "Driving Licence",
+      "Receipt",
+      "Warranty",
+      "Contract"
+    ],
+    "fields": [
+      {
+        "key": "amount",
+        "name": "Amount",
+        "type": "money",
+        "options": {
+          "currency": "GBP"
+        }
+      },
+      {
+        "key": "due_date",
+        "name": "Due date",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "expiry_date",
+        "name": "Expiry date",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "renewal_date",
+        "name": "Renewal date",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "account_number",
+        "name": "Account number",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "policy_number",
+        "name": "Policy number",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "tax_year",
+        "name": "Tax year",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "registration",
+        "name": "Vehicle registration",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "document_number",
+        "name": "Document number",
+        "type": "text",
+        "options": {}
+      }
+    ],
+    "kindFields": {
+      "Bank Statement": [
+        {
+          "field": "account_number"
+        }
+      ],
+      "Credit Card Statement": [
+        {
+          "field": "account_number"
+        },
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "P60": [
+        {
+          "field": "tax_year"
+        }
+      ],
+      "P45": [
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Self Assessment": [
+        {
+          "field": "tax_year"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "Tax Code Notice": [
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Council Tax Bill": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "tax_year"
+        }
+      ],
+      "TV Licence": [
+        {
+          "field": "renewal_date"
+        }
+      ],
+      "Energy Bill": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "account_number"
+        }
+      ],
+      "Water Bill": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "account_number"
+        }
+      ],
+      "Broadband & Phone Bill": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "account_number"
+        }
+      ],
+      "Insurance Policy": [
+        {
+          "field": "policy_number"
+        },
+        {
+          "field": "renewal_date"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Pension Statement": [
+        {
+          "field": "account_number"
+        }
+      ],
+      "Tenancy Agreement": [
+        {
+          "field": "expiry_date"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Mortgage Statement": [
+        {
+          "field": "account_number"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "V5C Logbook": [
+        {
+          "field": "registration"
+        }
+      ],
+      "MOT Certificate": [
+        {
+          "field": "registration"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Passport": [
+        {
+          "field": "document_number"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Driving Licence": [
+        {
+          "field": "document_number"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Receipt": [
+        {
+          "field": "amount"
+        }
+      ],
+      "Warranty": [
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Contract": [
+        {
+          "field": "expiry_date"
+        },
+        {
+          "field": "amount"
+        }
+      ]
+    }
+  }
+}

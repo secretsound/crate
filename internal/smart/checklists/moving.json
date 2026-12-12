@@ -1,0 +1,111 @@
+{
+  "id": "moving",
+  "name": "Moving home",
+  "description": "Paperwork to collect, update and keep when you change address.",
+  "items": [
+    {
+      "id": "lease",
+      "title": "Lease or purchase contract",
+      "description": "The signed rental agreement or the purchase deed for the new home.",
+      "rule": {
+        "kind": "Contract|Lease|Rental agreement|Deed"
+      }
+    },
+    {
+      "id": "inventory",
+      "title": "Move-in inspection report",
+      "description": "Condition report or handover protocol signed with the landlord or seller.",
+      "rule": {
+        "text": "inspection|handover|inventory|protocol"
+      }
+    },
+    {
+      "id": "deposit",
+      "title": "Deposit receipt",
+      "description": "Proof that the security deposit was paid.",
+      "rule": {
+        "text": "deposit"
+      }
+    },
+    {
+      "id": "utilities",
+      "title": "Utility contracts",
+      "description": "Electricity, gas, water and internet contracts for the new address.",
+      "rule": {
+        "text": "electricity|gas|water|internet|utility"
+      }
+    },
+    {
+      "id": "insurance",
+      "title": "Home or contents insurance",
+      "description": "Policy covering the new home and your belongings.",
+      "rule": {
+        "kind": "Insurance policy|Insurance|Home insurance"
+      }
+    },
+    {
+      "id": "registration",
+      "title": "Address registration",
+      "description": "Confirmation that you registered the new address with the authorities.",
+      "rule": {
+        "text": "registration|change of address|address change"
+      }
+    },
+    {
+      "id": "mover",
+      "title": "Moving company invoice",
+      "description": "Invoice or receipt from movers or van rental, often tax deductible.",
+      "rule": {
+        "text": "moving|mover|removal"
+      }
+    },
+    {
+      "id": "old-lease",
+      "title": "End of old lease and final bills",
+      "description": "Termination letter and final meter readings and bills for the old home.",
+      "rule": {
+        "text": "termination|final bill|final reading"
+      }
+    }
+  ],
+  "i18n": {
+    "de": {
+      "name": "Umzug",
+      "description": "Unterlagen, die du beim Wohnungswechsel sammeln, ändern und aufbewahren solltest.",
+      "items": {
+        "lease": {
+          "title": "Miet- oder Kaufvertrag",
+          "description": "Der unterschriebene Mietvertrag oder die Kaufurkunde für das neue Zuhause."
+        },
+        "inventory": {
+          "title": "Übergabeprotokoll",
+          "description": "Zustandsbericht, der bei Einzug mit Vermieter oder Verkäufer unterschrieben wurde."
+        },
+        "deposit": {
+          "title": "Kautionsbeleg",
+          "description": "Nachweis, dass die Mietkaution bezahlt wurde."
+        },
+        "utilities": {
+          "title": "Verträge für Strom, Gas, Wasser und Internet",
+          "description": "Versorgungsverträge für die neue Adresse."
+        },
+        "insurance": {
+          "title": "Hausrat- oder Gebäudeversicherung",
+          "description": "Police für das neue Zuhause und deine Sachen."
+        },
+        "registration": {
+          "title": "Ummeldung",
+          "description": "Bestätigung, dass du die neue Adresse bei der Behörde angemeldet hast."
+        },
+        "mover": {
+          "title": "Rechnung der Umzugsfirma",
+          "description": "Rechnung oder Beleg für Spedition oder Transporter, oft steuerlich absetzbar."
+        },
+        "old-lease": {
+          "title": "Kündigung und Schlussrechnungen der alten Wohnung",
+          "description": "Kündigungsschreiben sowie Zählerstände und Schlussrechnungen der alten Wohnung."
+        }
+      }
+    }
+  }
+}

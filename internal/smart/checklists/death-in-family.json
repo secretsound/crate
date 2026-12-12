@@ -1,0 +1,111 @@
+{
+  "id": "death-in-family",
+  "name": "Death in the family",
+  "description": "Paperwork to gather and notify when a close relative has died.",
+  "items": [
+    {
+      "id": "death-certificate",
+      "title": "Death certificate",
+      "description": "Certified copies of the death certificate. Plan for several.",
+      "rule": {
+        "text": "death certificate|sterbeurkunde"
+      }
+    },
+    {
+      "id": "will",
+      "title": "Will and estate documents",
+      "description": "The will, trust papers and any probate documents.",
+      "rule": {
+        "text": "will|testament|probate|estate"
+      }
+    },
+    {
+      "id": "insurance",
+      "title": "Life insurance claim",
+      "description": "Policy and claim forms for life insurance.",
+      "rule": {
+        "kind": "Insurance policy|Insurance|Life insurance"
+      }
+    },
+    {
+      "id": "bank",
+      "title": "Bank and account closures",
+      "description": "Letters to banks, and statements for the accounts.",
+      "rule": {
+        "kind": "Bank statement"
+      }
+    },
+    {
+      "id": "pension",
+      "title": "Pension and benefits notice",
+      "description": "Notification to pension providers and survivor benefit applications.",
+      "rule": {
+        "text": "pension|survivor|widow"
+      }
+    },
+    {
+      "id": "funeral",
+      "title": "Funeral invoices",
+      "description": "Funeral home and cemetery invoices, often reimbursable from the estate.",
+      "rule": {
+        "text": "funeral|cemetery|burial"
+      }
+    },
+    {
+      "id": "taxes",
+      "title": "Final tax return",
+      "description": "The deceased person's last tax return.",
+      "rule": {
+        "kind": "Tax form|Tax"
+      }
+    },
+    {
+      "id": "subscriptions",
+      "title": "Cancelled contracts and subscriptions",
+      "description": "Confirmations that phone, utility and other contracts were ended.",
+      "rule": {
+        "text": "cancellation|termination"
+      }
+    }
+  ],
+  "i18n": {
+    "de": {
+      "name": "Todesfall in der Familie",
+      "description": "Unterlagen und Benachrichtigungen, wenn ein naher Angehöriger gestorben ist.",
+      "items": {
+        "death-certificate": {
+          "title": "Sterbeurkunde",
+          "description": "Beglaubigte Kopien der Sterbeurkunde. Plane mehrere ein."
+        },
+        "will": {
+          "title": "Testament und Nachlassunterlagen",
+          "description": "Das Testament, Treuhandunterlagen und Unterlagen des Nachlassgerichts."
+        },
+        "insurance": {
+          "title": "Leistungsantrag Lebensversicherung",
+          "description": "Police und Antragsformulare der Lebensversicherung."
+        },
+        "bank": {
+          "title": "Bank und Kontoauflösungen",
+          "description": "Schreiben an Banken und Auszüge der Konten."
+        },
+        "pension": {
+          "title": "Rente und Hinterbliebenenleistungen",
+          "description": "Mitteilung an Rentenversicherer und Anträge auf Hinterbliebenenrente."
+        },
+        "funeral": {
+          "title": "Rechnungen der Bestattung",
+          "description": "Rechnungen von Bestattungsinstitut und Friedhof, oft aus dem Nachlass erstattbar."
+        },
+        "taxes": {
+          "title": "Letzte Steuererklärung",
+          "description": "Die letzte Steuererklärung der verstorbenen Person."
+        },
+        "subscriptions": {
+          "title": "Gekündigte Verträge und Abos",
+          "description": "Bestätigungen, dass Telefon-, Versorgungs- und andere Verträge beendet wurden."
+        }
+      }
+    }
+  }
+}

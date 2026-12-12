@@ -1,0 +1,111 @@
+{
+  "id": "buying-car",
+  "name": "Buying a car",
+  "description": "Everything to gather when you buy, register and insure a vehicle.",
+  "items": [
+    {
+      "id": "purchase",
+      "title": "Purchase contract",
+      "description": "Signed bill of sale or purchase agreement.",
+      "rule": {
+        "kind": "Contract|Purchase contract|Bill of sale"
+      }
+    },
+    {
+      "id": "title",
+      "title": "Title and registration",
+      "description": "Vehicle title or registration papers in your name.",
+      "rule": {
+        "text": "registration|title|vehicle papers|fahrzeugbrief|fahrzeugschein"
+      }
+    },
+    {
+      "id": "insurance",
+      "title": "Car insurance",
+      "description": "Policy covering the vehicle.",
+      "rule": {
+        "kind": "Insurance policy|Insurance|Car insurance"
+      }
+    },
+    {
+      "id": "inspection",
+      "title": "Inspection report",
+      "description": "Pre-purchase or periodic roadworthiness inspection.",
+      "rule": {
+        "text": "inspection|roadworthiness|mot|tüv"
+      }
+    },
+    {
+      "id": "history",
+      "title": "Vehicle history report",
+      "description": "Service history or a history report for the car.",
+      "rule": {
+        "text": "history|service record|carfax"
+      }
+    },
+    {
+      "id": "finance",
+      "title": "Loan or lease agreement",
+      "description": "Financing documents, if the car is not paid in cash.",
+      "rule": {
+        "text": "loan|financing|lease"
+      }
+    },
+    {
+      "id": "receipt",
+      "title": "Payment receipt",
+      "description": "Proof of payment for the car.",
+      "rule": {
+        "kind": "Receipt"
+      }
+    },
+    {
+      "id": "warranty",
+      "title": "Warranty",
+      "description": "Dealer or manufacturer warranty.",
+      "rule": {
+        "kind": "Warranty"
+      }
+    }
+  ],
+  "i18n": {
+    "de": {
+      "name": "Autokauf",
+      "description": "Alles, was du beim Kauf, bei der Zulassung und der Versicherung eines Fahrzeugs sammeln solltest.",
+      "items": {
+        "purchase": {
+          "title": "Kaufvertrag",
+          "description": "Unterschriebener Kaufvertrag oder Kaufbeleg."
+        },
+        "title": {
+          "title": "Fahrzeugpapiere und Zulassung",
+          "description": "Fahrzeugbrief und Fahrzeugschein auf deinen Namen."
+        },
+        "insurance": {
+          "title": "Kfz-Versicherung",
+          "description": "Police für das Fahrzeug."
+        },
+        "inspection": {
+          "title": "Prüfbericht",
+          "description": "Ankaufsuntersuchung oder Hauptuntersuchung."
+        },
+        "history": {
+          "title": "Fahrzeughistorie",
+          "description": "Scheckheft oder Historienbericht des Autos."
+        },
+        "finance": {
+          "title": "Kredit- oder Leasingvertrag",
+          "description": "Finanzierungsunterlagen, falls das Auto nicht bar bezahlt wurde."
+        },
+        "receipt": {
+          "title": "Zahlungsbeleg",
+          "description": "Nachweis über die Bezahlung des Autos."
+        },
+        "warranty": {
+          "title": "Garantie",
+          "description": "Händler- oder Herstellergarantie."
+        }
+      }
+    }
+  }
+}

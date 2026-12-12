@@ -1,0 +1,301 @@
+{
+  "id": "de",
+  "name": "Deutschland",
+  "description": "Ordner, Dokumentarten, Felder und Tags für deutsche Haushalte: Steuer, Versicherungen, Miete, Rente und Fahrzeug.",
+  "country": "DE",
+  "sections": {
+    "tags": [
+      {
+        "name": "Steuerlich absetzbar",
+        "color": "#16a34a"
+      },
+      {
+        "name": "Zu erledigen",
+        "color": "#dc2626"
+      },
+      {
+        "name": "Erstattungsfähig",
+        "color": "#2563eb"
+      },
+      {
+        "name": "Dauerhaft aufbewahren",
+        "color": "#7c3aed"
+      },
+      {
+        "name": "Garantie",
+        "color": "#d97706"
+      }
+    ],
+    "folders": [
+      "Bank & Konten",
+      "Steuern/Einkommensteuer",
+      "Steuern/Grundsteuer",
+      "Wohnen/Miete & Kredit",
+      "Wohnen/Nebenkosten",
+      "Versicherungen",
+      "Gesundheit/Krankenkasse",
+      "Gesundheit/Arztrechnungen",
+      "Rente & Vorsorge",
+      "Fahrzeug",
+      "Ausweise & Urkunden",
+      "Beruf & Gehalt",
+      "Bildung"
+    ],
+    "kinds": [
+      "Kontoauszug",
+      "Kreditkartenabrechnung",
+      "Gehaltsabrechnung",
+      "Lohnsteuerbescheinigung",
+      "Steuerbescheid",
+      "Einkommensteuererklärung",
+      "Grundsteuerbescheid",
+      "Versicherungspolice",
+      "Mietvertrag",
+      "Nebenkostenabrechnung",
+      "Rentenbescheid",
+      "Rentenversicherung Jahresinformation",
+      "Krankenkasse Bescheinigung",
+      "Arztrechnung",
+      "Zulassungsbescheinigung",
+      "HU-Bericht (TÜV)",
+      "Personalausweis",
+      "Reisepass",
+      "Rechnung",
+      "Quittung",
+      "Garantie",
+      "Vertrag",
+      "Kündigung"
+    ],
+    "fields": [
+      {
+        "key": "amount",
+        "name": "Betrag",
+        "type": "money",
+        "options": {
+          "currency": "EUR"
+        }
+      },
+      {
+        "key": "due_date",
+        "name": "Fällig am",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "expiry_date",
+        "name": "Gültig bis",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "renewal_date",
+        "name": "Verlängerung am",
+        "type": "date",
+        "options": {}
+      },
+      {
+        "key": "account_number",
+        "name": "Kontonummer / IBAN",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "policy_number",
+        "name": "Versicherungsnummer",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "tax_year",
+        "name": "Steuerjahr",
+        "type": "number",
+        "options": {}
+      },
+      {
+        "key": "license_plate",
+        "name": "Kennzeichen",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "document_number",
+        "name": "Dokumentnummer",
+        "type": "text",
+        "options": {}
+      },
+      {
+        "key": "customer_number",
+        "name": "Kundennummer",
+        "type": "text",
+        "options": {}
+      }
+    ],
+    "kindFields": {
+      "Kontoauszug": [
+        {
+          "field": "account_number"
+        }
+      ],
+      "Kreditkartenabrechnung": [
+        {
+          "field": "account_number"
+        },
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "Lohnsteuerbescheinigung": [
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Steuerbescheid": [
+        {
+          "field": "tax_year"
+        },
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "Einkommensteuererklärung": [
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Grundsteuerbescheid": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Versicherungspolice": [
+        {
+          "field": "policy_number"
+        },
+        {
+          "field": "renewal_date"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Mietvertrag": [
+        {
+          "field": "expiry_date"
+        },
+        {
+          "field": "amount"
+        }
+      ],
+      "Nebenkostenabrechnung": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Rentenversicherung Jahresinformation": [
+        {
+          "field": "customer_number"
+        },
+        {
+          "field": "tax_year"
+        }
+      ],
+      "Krankenkasse Bescheinigung": [
+        {
+          "field": "customer_number"
+        }
+      ],
+      "Arztrechnung": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        }
+      ],
+      "Zulassungsbescheinigung": [
+        {
+          "field": "license_plate"
+        }
+      ],
+      "HU-Bericht (TÜV)": [
+        {
+          "field": "license_plate"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Personalausweis": [
+        {
+          "field": "document_number"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Reisepass": [
+        {
+          "field": "document_number"
+        },
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Rechnung": [
+        {
+          "field": "amount"
+        },
+        {
+          "field": "due_date"
+        },
+        {
+          "field": "customer_number"
+        }
+      ],
+      "Quittung": [
+        {
+          "field": "amount"
+        }
+      ],
+      "Garantie": [
+        {
+          "field": "expiry_date"
+        }
+      ],
+      "Vertrag": [
+        {
+          "field": "expiry_date"
+        },
+        {
+          "field": "amount"
+        },
+        {
+          "field": "customer_number"
+        }
+      ],
+      "Kündigung": [
+        {
+          "field": "customer_number"
+        }
+      ]
+    }
+  }
+}

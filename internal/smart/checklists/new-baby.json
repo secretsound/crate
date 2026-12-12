@@ -1,0 +1,111 @@
+{
+  "id": "new-baby",
+  "name": "New baby",
+  "description": "Documents and sign-ups for the first months with a new child.",
+  "items": [
+    {
+      "id": "birth-certificate",
+      "title": "Birth certificate",
+      "description": "Official birth certificate for the child.",
+      "rule": {
+        "text": "birth certificate|geburtsurkunde"
+      }
+    },
+    {
+      "id": "hospital",
+      "title": "Hospital or midwife records",
+      "description": "Discharge papers and records from the birth.",
+      "rule": {
+        "kind": "Medical record"
+      }
+    },
+    {
+      "id": "insurance",
+      "title": "Health insurance for the baby",
+      "description": "Proof that the baby is covered by health insurance.",
+      "rule": {
+        "kind": "Insurance policy|Insurance|Health insurance"
+      }
+    },
+    {
+      "id": "vaccination",
+      "title": "Vaccination record",
+      "description": "The child's vaccination booklet or pediatrician records.",
+      "rule": {
+        "text": "vaccination|immunization|vaccine"
+      }
+    },
+    {
+      "id": "benefits",
+      "title": "Child benefit application",
+      "description": "Application and approval for child benefits or allowances.",
+      "rule": {
+        "text": "child benefit|child allowance|kindergeld|parental"
+      }
+    },
+    {
+      "id": "leave",
+      "title": "Parental leave paperwork",
+      "description": "Leave request and confirmation from the employer.",
+      "rule": {
+        "text": "parental leave|maternity|paternity|elternzeit"
+      }
+    },
+    {
+      "id": "passport",
+      "title": "Passport or ID for the child",
+      "description": "Travel documents for the baby.",
+      "rule": {
+        "text": "passport|identity card"
+      }
+    },
+    {
+      "id": "will",
+      "title": "Updated will and guardianship",
+      "description": "Will, life insurance and guardianship arrangements that mention the child.",
+      "rule": {
+        "text": "will|guardian|testament"
+      }
+    }
+  ],
+  "i18n": {
+    "de": {
+      "name": "Neues Baby",
+      "description": "Unterlagen und Anmeldungen für die ersten Monate mit einem neuen Kind.",
+      "items": {
+        "birth-certificate": {
+          "title": "Geburtsurkunde",
+          "description": "Amtliche Geburtsurkunde des Kindes."
+        },
+        "hospital": {
+          "title": "Unterlagen von Klinik oder Hebamme",
+          "description": "Entlassungspapiere und Unterlagen zur Geburt."
+        },
+        "insurance": {
+          "title": "Krankenversicherung für das Baby",
+          "description": "Nachweis, dass das Baby krankenversichert ist."
+        },
+        "vaccination": {
+          "title": "Impfpass",
+          "description": "Impfheft oder Unterlagen der Kinderarztpraxis."
+        },
+        "benefits": {
+          "title": "Antrag auf Kindergeld",
+          "description": "Antrag und Bescheid für Kindergeld oder andere Leistungen."
+        },
+        "leave": {
+          "title": "Unterlagen zur Elternzeit",
+          "description": "Antrag auf Elternzeit und Bestätigung des Arbeitgebers."
+        },
+        "passport": {
+          "title": "Reisepass oder Ausweis für das Kind",
+          "description": "Reisedokumente für das Baby."
+        },
+        "will": {
+          "title": "Aktualisiertes Testament und Vormundschaft",
+          "description": "Testament, Lebensversicherung und Vormundschaftsregelungen, die das Kind berücksichtigen."
+        }
+      }
+    }
+  }
+}
