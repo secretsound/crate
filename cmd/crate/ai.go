@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -20,6 +21,9 @@ func setupAI(cfg config.Config, st *store.Store, queue *jobs.Queue, broker *even
 		return nil, nil, err
 	}
 	svc := ai.New(st, box, log.With("component", "ai"))
+	if err := svc.MigrateLegacy(context.Background()); err != nil {
+		log.Warn("migrate ai settings", "err", err)
+	}
 	svc.Register(queue)
 	svc.Bind(broker)
 	return svc, mcp.Handler(mcp.Deps{Store: st, AI: svc, Ingest: ing, Log: log.With("component", "mcp")}), nil

@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -27,42 +28,85 @@ func (s *Server) putAISettings(w http.ResponseWriter, r *http.Request) error {
 	if s.ai == nil {
 		return errAIUnavailable
 	}
-	var body struct {
-		ai.Config
-		OpenAIAPIKey    string `json:"openaiApiKey"`
-		AnthropicAPIKey string `json:"anthropicApiKey"`
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return badRequest("could not read the request")
 	}
-	if err := decodeJSON(r, &body); err != nil {
+	cur, err := s.ai.LoadConfig(r.Context())
+	if err != nil {
 		return err
 	}
-	if err := s.ai.SaveConfig(r.Context(), body.Config, body.OpenAIAPIKey, body.AnthropicAPIKey); err != nil {
+	// Both the two-role payload and the old single-provider one are accepted.
+	next, err := ai.ParseUpdate(cur, raw)
+	if err != nil {
+		return badRequest("%s", err.Error())
+	}
+	if err := s.ai.SaveConfig(r.Context(), next); err != nil {
 		if errors.Is(err, ai.ErrCloudRefused) {
 			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
 		}
 		return badRequest("%s", err.Error())
 	}
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "ai.settings", "settings", "ai", map[string]any{
-		"enabled": body.Enabled, "provider": body.Provider, "localOnly": body.LocalOnly,
+		"enabled": next.Enabled, "localOnly": next.LocalOnly,
+		"embedding": next.Embedding.Provider, "language": next.Language.Provider,
 	})
 	return s.getAISettings(w, r)
 }
 
+// testAI checks the connection of one role, or of every configured role when
+// no role is named. A role may be tested with unsaved values in "config".
 func (s *Server) testAI(w http.ResponseWriter, r *http.Request) error {
 	if s.ai == nil {
 		return errAIUnavailable
 	}
-	provider, err := s.ai.Test(r.Context())
-	if err != nil {
-		if errors.Is(err, ai.ErrCloudRefused) {
-			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
+	var body struct {
+		Role   string   `json:"role"`
+		Config *ai.Role `json:"config"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			return err
 		}
-		if errors.Is(err, ai.ErrDisabled) {
+	}
+	var results []ai.TestResult
+	var err error
+	if body.Role != "" {
+		var res ai.TestResult
+		res, err = s.ai.TestRole(r.Context(), body.Role, body.Config)
+		if err == nil {
+			results = []ai.TestResult{res}
+		}
+	} else {
+		results, err = s.ai.Test(r.Context())
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, ai.ErrCloudRefused):
+			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
+		case errors.Is(err, ai.ErrDisabled), errors.Is(err, ai.ErrNoLanguage):
 			return &apiError{http.StatusConflict, "ai_unavailable", err.Error()}
+		case isTestInputError(err):
+			return badRequest("%s", err.Error())
 		}
 		return &apiError{http.StatusBadGateway, "provider_error", err.Error()}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"provider": provider})
+	provider := ""
+	if len(results) > 0 {
+		provider = results[0].Provider
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": results, "provider": provider})
 	return nil
+}
+
+func isTestInputError(err error) bool {
+	m := err.Error()
+	for _, p := range []string{"choose a provider", "enter a model", "role must be", "does not create embeddings", "local-only"} {
+		if strings.Contains(m, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) listSuggestions(w http.ResponseWriter, r *http.Request) error {

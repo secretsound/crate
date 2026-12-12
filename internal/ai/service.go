@@ -33,6 +33,7 @@ const (
 	JobSuggest   = "ai_suggest"
 	JobEmbed     = "ai_embed"
 	JobNeighbors = "ai_neighbors"
+	JobMatch     = "ai_match"
 )
 
 // Enqueuer queues background jobs.
@@ -48,6 +49,11 @@ type Service struct {
 	log    *slog.Logger
 	queue  Enqueuer
 	broker *events.Broker
+
+	// Test seams: when set they replace the configured providers.
+	testEmb      Provider
+	testEmbModel string
+	testLLM      Provider
 }
 
 // New returns a service. box encrypts provider API keys.
@@ -130,33 +136,34 @@ func (s *Service) enqueueJob(ctx context.Context, typ, docID string) (*store.Job
 	return s.queue.Enqueue(ctx, typ, &docID, map[string]string{"documentId": docID})
 }
 
-// Test checks that the configured chat provider answers a tiny prompt.
-func (s *Service) Test(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-	p, cfg, err := s.chatter(ctx)
+// Test checks every configured model, used when no role is named.
+func (s *Service) Test(ctx context.Context) ([]TestResult, error) {
+	cfg, err := s.LoadConfig(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	out, err := p.Complete(ctx, Completion{
-		System:    "Reply with the single word ok.",
-		Messages:  []Message{{Role: "user", Content: "ping"}},
-		MaxTokens: 16,
-	})
-	if err != nil {
-		return "", err
+	if !cfg.Enabled {
+		return nil, ErrDisabled
 	}
-	if strings.TrimSpace(out) == "" {
-		return "", errors.New("provider returned an empty response")
-	}
-	if ep, model, err := s.embedder(ctx); err == nil {
-		if _, err := ep.Embed(ctx, model, []string{"ok"}); err != nil {
-			return "", err
+	var out []TestResult
+	for _, role := range []string{RoleLanguage, RoleEmbedding} {
+		r := cfg.Language
+		if role == RoleEmbedding {
+			r = cfg.Embedding
 		}
-	} else if !errors.Is(err, ErrNoEmbeddings) {
-		return "", err
+		if !r.Configured() {
+			continue
+		}
+		res, err := s.TestRole(ctx, role, nil)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, res)
 	}
-	return cfg.Provider, nil
+	if len(out) == 0 {
+		return nil, ErrNoLanguage
+	}
+	return out, nil
 }
 
 // Search runs keyword, semantic, or hybrid search.

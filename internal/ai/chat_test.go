@@ -72,10 +72,10 @@ func TestChatUsesOnlyRetrievedChunks(t *testing.T) {
 
 	svc := New(st, box, nil)
 	if err := svc.SaveConfig(ctx, Config{
-		Enabled:  true,
-		Provider: "ollama",
-		Ollama:   OllamaConfig{BaseURL: srv.URL, Model: "m", EmbedModel: "m"},
-	}, "", ""); err != nil {
+		Enabled:   true,
+		Embedding: Role{Provider: "ollama", BaseURL: srv.URL, Model: "m"},
+		Language:  Role{Provider: "ollama", BaseURL: srv.URL, Model: "m"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := svc.Chat(ctx, user.ID, "", "what is the policy number?")
