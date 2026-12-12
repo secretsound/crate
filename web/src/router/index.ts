@@ -94,6 +94,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'access.spaces.title', admin: true },
       },
       {
+        path: 'admin/sso',
+        name: 'admin-sso',
+        component: () => import('@/pages/admin/SSOPage.vue'),
+        meta: { title: 'sso.title', admin: true },
+      },
+      {
         path: 'admin/guests',
         name: 'admin-guests',
         component: () => import('@/pages/admin/GuestsPage.vue'),

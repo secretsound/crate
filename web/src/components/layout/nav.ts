@@ -8,6 +8,7 @@ import {
   FileText,
   History,
   KeyRound,
+  LogIn,
   Layers,
   Link2,
   ListChecks,
@@ -106,6 +107,7 @@ export function buildNavSections(t: Translate, opts: { isAdmin: boolean; path?: 
   ]
   const admin: NavLink[] = [
     { id: 'users', to: '/admin/users', icon: UserCog, label: t('nav.users') },
+    { id: 'sso', to: '/admin/sso', icon: LogIn, label: t('nav.sso') },
     { id: 'spaces', to: '/admin/spaces', icon: Layers, label: t('nav.spaces') },
     { id: 'guests', to: '/admin/guests', icon: UserRoundCheck, label: t('nav.guests') },
     { id: 'audit', to: '/admin/audit', icon: History, label: t('nav.audit') },

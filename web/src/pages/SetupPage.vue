@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertCircle, ArrowRight, Check, FileSearch, FolderTree, Smartphone } from '@lucide/vue'
+import { AlertCircle, ArrowRight, Check, FileSearch, FolderTree, LogIn, Smartphone } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -173,6 +173,14 @@ async function submit() {
         <Check class="size-6" stroke-width="2.5" />
       </div>
       <UpdateOptIn />
+      <div class="flex w-full items-start gap-3 rounded-xl border border-border bg-surface p-3 text-left" data-testid="setup-sso">
+        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><LogIn class="size-4" /></span>
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-medium">{{ t('sso.setupTitle') }}</div>
+          <p class="mt-0.5 text-xs text-muted-foreground">{{ t('sso.setupBody') }}</p>
+          <Button variant="link" size="sm" class="mt-1 h-auto p-0" data-testid="setup-sso-link" @click="router.replace('/admin/sso')">{{ t('sso.setupAction') }} <ArrowRight /></Button>
+        </div>
+      </div>
       <Button size="lg" class="w-full" @click="router.replace('/')">{{ t('setup.openCrate') }} <ArrowRight /></Button>
     </div>
   </AuthLayout>

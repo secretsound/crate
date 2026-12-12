@@ -25,7 +25,7 @@ describe('buildNavSections', () => {
     expect(by.library).toEqual(['documents', 'duplicates', 'shares', 'trash'])
     expect(by.organize).toEqual(['tags', 'entities', 'correspondents', 'kinds', 'fields', 'gaps', 'checklists', 'retention'])
     expect(by.automate).toEqual(['sources', 'labels', 'cover-sheets', 'automations', 'notifications', 'api-tokens'])
-    expect(by.admin).toEqual(['users', 'spaces', 'guests', 'audit', 'ai', 'jobs', 'system', 'logs', 'data'])
+    expect(by.admin).toEqual(['users', 'sso', 'spaces', 'guests', 'audit', 'ai', 'jobs', 'system', 'logs', 'data'])
   })
 
   it('routes the new pages', () => {

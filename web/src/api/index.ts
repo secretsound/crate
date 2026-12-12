@@ -46,6 +46,7 @@ export { ai } from './ai'
 export * from './capture'
 export * from './reliability'
 export * from './access'
+export * from './sso'
 export type {
   CloudProvider,
   CloudSource,
@@ -55,6 +56,9 @@ export type {
   EmailWrite,
   FileRequest,
   FileRequestWrite,
+  FolderPostAction,
+  FolderSource,
+  FolderWrite,
   PublicRequest,
   SourceRun,
   SourceSettingsPatch,
@@ -73,7 +77,8 @@ export const setup = {
 
 export const auth = {
   login: (body: LoginRequest) => http.post<User>('/auth/login', body, { silent401: true }),
-  logout: () => http.post<void>('/auth/logout'),
+  /** Resolves with a provider logout URL when SSO sign-out should continue there. */
+  logout: () => http.post<{ endSessionUrl?: string } | undefined>('/auth/logout'),
   me: () => http.get<User>('/auth/me', { silent401: true }),
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     http.post<void>('/auth/password', body, { silent401: true }),

@@ -175,3 +175,35 @@ export function useDocumentActivity(id: MaybeRefOrGetter<ID | undefined>, enable
 export function usePasskeys() {
   return useQuery({ queryKey: ak.passkeys, queryFn: api.passkeys.list, select: (d) => d.items })
 }
+
+// ---- single sign-on
+
+export const sk = {
+  providers: ['auth-providers'] as const,
+  admin: ['admin-sso'] as const,
+  identities: ['sso-identities'] as const,
+}
+
+/** Public sign-in options for the login page. */
+export function useProviders() {
+  return useQuery({ queryKey: sk.providers, queryFn: api.sso.providers, staleTime: 30_000, retry: false })
+}
+
+export function useSSOSettings() {
+  return useQuery({ queryKey: sk.admin, queryFn: api.sso.get })
+}
+
+export function useSaveSSO() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: api.SSOWrite) => api.sso.save(body),
+    onSuccess: (view) => {
+      qc.setQueryData(sk.admin, view)
+      void qc.invalidateQueries({ queryKey: sk.providers })
+    },
+  })
+}
+
+export function useIdentities() {
+  return useQuery({ queryKey: sk.identities, queryFn: api.sso.identities })
+}

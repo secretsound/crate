@@ -64,11 +64,15 @@ const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
 ]
 
 async function signOut() {
+  let endSession = ''
   try {
-    await api.auth.logout()
+    const res = await api.auth.logout()
+    endSession = res?.endSessionUrl ?? ''
   } finally {
     queryClient.clear()
-    await router.replace({ name: 'login' })
+    // Optional single sign-out at the identity provider (off unless an admin enabled it).
+    if (/^https?:\/\//.test(endSession)) window.location.assign(endSession)
+    else await router.replace({ name: 'login' })
   }
 }
 </script>

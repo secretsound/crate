@@ -40,6 +40,7 @@ import { registerAIRoutes } from './ai'
 import { registerSmartRoutes } from './smart'
 import { registerReliabilityRoutes } from './reliability'
 import { registerAccessRoutes } from './access'
+import { registerSSORoutes } from './sso'
 import { applyOrganizeFilters, bulkEntities, fieldSorted, patchOrganize, reviewCount, tryOrganize } from './organize'
 import { search } from './search'
 import { generateThumbnail } from './thumb'
@@ -944,6 +945,7 @@ registerAIRoutes(route, { json, bad, notFound, forbidden })
 registerSmartRoutes(route, { json, bad, notFound, noContent })
 registerReliabilityRoutes(route, { json, bad, notFound, noContent })
 registerAccessRoutes(route, { json, bad, notFound, noContent })
+registerSSORoutes(route, { json, bad, notFound, noContent })
 
 route('GET', '/system/status', () => {
   const live = liveDocs()
