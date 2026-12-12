@@ -12,6 +12,7 @@ import {
   Trash2,
   Users,
   Shapes,
+  Workflow,
 } from '@lucide/vue'
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -148,6 +149,7 @@ watch(
         <NavItem to="/tags" :icon="Tag" :label="t('nav.tags')" :collapsed="collapsed" />
         <NavItem to="/correspondents" :icon="Users" :label="t('nav.correspondents')" :collapsed="collapsed" />
         <NavItem to="/kinds" :icon="Shapes" :label="t('nav.documentTypes')" :collapsed="collapsed" />
+        <NavItem to="/automations" :icon="Workflow" :label="t('nav.automations')" :collapsed="collapsed" />
       </section>
     </nav>
 

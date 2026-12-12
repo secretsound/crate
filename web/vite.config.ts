@@ -98,7 +98,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
         ? undefined
         : {
             '/api': {
-              target: 'http://localhost:8080',
+              target: env.VITE_API_PROXY || 'http://localhost:8080',
               changeOrigin: true,
               // keep SSE streams unbuffered
               configure: (proxy) => {

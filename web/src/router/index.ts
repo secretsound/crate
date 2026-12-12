@@ -59,6 +59,30 @@ const routes: RouteRecordRaw[] = [
       },
       { path: 'trash', name: 'trash', component: () => import('@/pages/TrashPage.vue'), meta: { title: 'nav.trash' } },
       {
+        path: 'automations',
+        name: 'automations',
+        component: () => import('@/pages/AutomationsPage.vue'),
+        meta: { title: 'nav.automations' },
+      },
+      {
+        path: 'automations/new',
+        name: 'automation-new',
+        component: () => import('@/pages/AutomationEditPage.vue'),
+        meta: { title: 'automations.new' },
+      },
+      {
+        path: 'automations/destinations',
+        name: 'destinations',
+        component: () => import('@/pages/DestinationsPage.vue'),
+        meta: { title: 'automations.destinationsTitle' },
+      },
+      {
+        path: 'automations/:id',
+        name: 'automation',
+        component: () => import('@/pages/AutomationEditPage.vue'),
+        meta: { title: 'automations.edit' },
+      },
+      {
         path: 'settings',
         name: 'settings',
         component: () => import('@/pages/SettingsPage.vue'),

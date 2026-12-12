@@ -113,6 +113,16 @@ export function useSearch(params: MaybeRefOrGetter<SearchParams>) {
   })
 }
 
+export {
+  useAutomations,
+  useAutomationMeta,
+  useAutomationTemplates,
+  useDestinations,
+  useDestinationProviders,
+  useNotifications,
+  useNotificationPreferences,
+} from './automations'
+
 export function useSystemStatus(enabled: MaybeRefOrGetter<boolean> = true) {
   return useQuery({
     queryKey: qk.systemStatus,

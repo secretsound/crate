@@ -37,6 +37,9 @@ export function useLiveEvents() {
         changedDocs.add(e.id)
         void flush()
       },
+      notification: () => {
+        void queryClient.invalidateQueries({ queryKey: qk.notifications })
+      },
     })
   })
 

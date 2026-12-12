@@ -17,6 +17,7 @@ import {
   Trash2,
   Upload,
   Users,
+  Workflow,
 } from '@lucide/vue'
 import { refDebounced } from '@vueuse/core'
 import { computed, nextTick, ref, watch, type Component } from 'vue'
@@ -93,6 +94,7 @@ const staticItems = computed<PaletteItem[]>(() => [
   { id: 'p-tags', group: 'pages', label: t('nav.tags'), icon: Tag, run: () => go('/tags') },
   { id: 'p-corr', group: 'pages', label: t('nav.correspondents'), icon: Users, keywords: 'correspondents from', run: () => go('/correspondents') },
   { id: 'p-kinds', group: 'pages', label: t('nav.documentTypes'), icon: Shapes, keywords: 'document types', run: () => go('/kinds') },
+  { id: 'p-auto', group: 'pages', label: t('nav.automations'), icon: Workflow, keywords: 'rules notifications workflows', run: () => go('/automations') },
   { id: 'p-trash', group: 'pages', label: t('nav.trash'), icon: Trash2, keywords: 'deleted restore', run: () => go('/trash') },
   { id: 'p-settings', group: 'pages', label: t('nav.settings'), icon: Settings, keywords: 'preferences theme accent', run: () => go('/settings') },
 ])

@@ -92,6 +92,33 @@ func (s *Server) snapshotDocuments(ctx context.Context, ids []string, action str
 	return out
 }
 
+// emitFieldChanges publishes field.changed for custom values that differ.
+func (s *Server) emitFieldChanges(r *http.Request, docID string, before, after map[string]any) {
+	if s.broker == nil {
+		return
+	}
+	seen := map[string]struct{}{}
+	for k := range before {
+		seen[k] = struct{}{}
+	}
+	for k := range after {
+		seen[k] = struct{}{}
+	}
+	actor := userIDPtr(r.Context())
+	for key := range seen {
+		if fieldJSONEqual(before[key], after[key]) {
+			continue
+		}
+		s.broker.Emit(events.DomainEvent{Type: events.FieldChanged, DocumentID: docID, Field: key, ActorID: actor})
+	}
+}
+
+func fieldJSONEqual(a, b any) bool {
+	ab, ea := json.Marshal(a)
+	bb, eb := json.Marshal(b)
+	return ea == nil && eb == nil && string(ab) == string(bb)
+}
+
 // emitBulkChanges publishes update events after a bulk change.
 func (s *Server) emitBulkChanges(r *http.Request, befores []*store.Document) {
 	for _, before := range befores {

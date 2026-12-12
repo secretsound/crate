@@ -32,6 +32,7 @@ import {
 import { emitDocument, emitJob } from './events'
 import { generatePdf } from './pdf'
 import { hashStr, int, mulberry32 } from './rand'
+import { registerAutomationRoutes } from './automations'
 import { search } from './search'
 import { generateThumbnail } from './thumb'
 
@@ -53,6 +54,7 @@ class HttpError extends Error {
 const bad = (message: string) => new HttpError(400, 'bad_request', message)
 const notFound = (what = 'Resource') => new HttpError(404, 'not_found', `${what} not found`)
 const conflict = (message: string) => new HttpError(409, 'conflict', message)
+const forbidden = (message = 'Only an administrator can do that') => new HttpError(403, 'forbidden', message)
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -844,6 +846,8 @@ route('PATCH', '/settings', async (req) => {
   db.settings = { ...db.settings, ...(await readJson(req)) }
   return json(db.settings)
 })
+
+registerAutomationRoutes(route, { bad, notFound, forbidden })
 
 route('GET', '/system/status', () => {
   const live = liveDocs()

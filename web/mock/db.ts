@@ -361,8 +361,12 @@ export function createDb(opts: { needsSetup?: boolean } = {}): Db {
 
 export let db: Db = createDb()
 
+/** Feature modules register here so resetDb clears their session state too. */
+export const onResetDb: Array<() => void> = []
+
 export function resetDb(opts: { needsSetup?: boolean } = {}): Db {
   db = createDb(opts)
+  for (const fn of onResetDb) fn()
   return db
 }
 

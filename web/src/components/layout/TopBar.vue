@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button.vue'
 import Kbd from '@/components/ui/Kbd.vue'
 import Tip from '@/components/ui/Tip.vue'
 import Logo from '@/components/brand/Logo.vue'
+import NotificationBell from '@/components/automations/NotificationBell.vue'
 import ProcessingTray from './ProcessingTray.vue'
 import UserMenu from './UserMenu.vue'
 import { useUi } from '@/stores/ui'
@@ -82,6 +83,7 @@ function submit() {
           {{ t('topbar.upload') }}
         </Button>
       </Tip>
+      <NotificationBell />
       <ProcessingTray />
       <UserMenu />
     </div>

@@ -4,6 +4,8 @@ import type { DocumentEvent, JobEvent } from './types'
 export interface EventHandlers {
   job?: (e: JobEvent) => void
   document?: (e: DocumentEvent) => void
+  /** In-app notification created or updated. Payload is ignored; the bell refetches. */
+  notification?: () => void
   open?: () => void
   error?: () => void
 }
@@ -24,6 +26,7 @@ export function connectEvents(handlers: EventHandlers): () => void {
 
   source.addEventListener('job', parse(handlers.job) as EventListener)
   source.addEventListener('document', parse(handlers.document) as EventListener)
+  source.addEventListener('notification', () => handlers.notification?.())
   source.onopen = () => handlers.open?.()
   source.onerror = () => handlers.error?.()
 

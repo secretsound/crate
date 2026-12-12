@@ -26,6 +26,7 @@ import type {
 } from './types'
 
 export * from './types'
+export * from './automations'
 export { ApiError, apiUrl, onUnauthorized } from './client'
 export { uploadDocuments } from './upload'
 export { connectEvents } from './events'

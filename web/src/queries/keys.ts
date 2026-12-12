@@ -19,4 +19,13 @@ export const qk = {
   systemStatus: ['system-status'] as const,
   tokens: ['api-tokens'] as const,
   users: ['users'] as const,
+  automations: ['automations'] as const,
+  automation: (id: ID) => ['automations', id] as const,
+  automationRuns: (id: ID) => ['automations', id, 'runs'] as const,
+  automationMeta: ['automations', 'meta'] as const,
+  automationTemplates: ['automations', 'templates'] as const,
+  destinations: ['notification-destinations'] as const,
+  destinationProviders: ['notification-destinations', 'providers'] as const,
+  notifications: ['notifications'] as const,
+  notificationPrefs: ['notification-preferences'] as const,
 }

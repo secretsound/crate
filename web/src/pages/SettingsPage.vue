@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Check, CheckCircle2, Monitor, Moon, Smartphone, Sun, XCircle } from '@lucide/vue'
+import { Check, CheckCircle2, Monitor, Moon, Smartphone, Sun, Workflow, XCircle } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import Avatar from '@/components/ui/Avatar.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
@@ -18,6 +19,7 @@ import { usePreferences, type Theme } from '@/stores/preferences'
 import { installPrompt, isStandalone, promptInstall } from '@/pwa'
 
 const { t, locale } = useI18n()
+const router = useRouter()
 const prefs = usePreferences()
 const me = useMe()
 const isAdmin = computed(() => me.data.value?.role === 'admin')
@@ -127,6 +129,15 @@ const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
         <p v-if="me.data.value" class="mt-3 text-xs text-muted-foreground">
           {{ t('settings.memberSince') }} {{ formatDate(me.data.value.createdAt, locale) }}
         </p>
+      </section>
+
+      <section v-if="isAdmin" class="flex items-start gap-4 rounded-xl border border-border bg-card p-5 shadow-xs">
+        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><Workflow class="size-4" /></div>
+        <div class="min-w-0 flex-1">
+          <h2 class="text-[15px] font-semibold tracking-tight">{{ t('settings.automations') }}</h2>
+          <p class="mt-0.5 text-sm text-muted-foreground">{{ t('settings.automationsBody') }}</p>
+          <Button class="mt-3" variant="secondary" @click="router.push('/automations')">{{ t('settings.openAutomations') }}</Button>
+        </div>
       </section>
 
       <PasswordSection />
