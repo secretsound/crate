@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { i18n } from './i18n'
+import { BASE_PATH } from './lib/base'
 
 /** `beforeinstallprompt` event, captured so the UI can offer an Install button. */
 interface InstallPromptEvent extends Event {
@@ -37,15 +38,24 @@ export async function promptInstall(): Promise<boolean> {
 
 export function registerServiceWorker() {
   if (import.meta.env.DEV || __CRATE_MOCK__ || !('serviceWorker' in navigator)) return
-  void import('virtual:pwa-register').then(({ registerSW }) => {
-    const update = registerSW({
-      onNeedRefresh() {
-        const t = i18n.global.t
-        toast(t('toasts.updateAvailable'), {
-          duration: Infinity,
-          action: { label: t('toasts.reload'), onClick: () => void update(true) },
-        })
-      },
+  // Absolute URL: workbox-window resolves relative script URLs against the page
+  // URL (ignoring <base>), so on deep links it would mistake the first install
+  // for an external update and prompt to reload.
+  void import('workbox-window').then(({ Workbox }) => {
+    const wb = new Workbox(`${BASE_PATH}/sw.js`, { scope: `${BASE_PATH}/` })
+    wb.addEventListener('waiting', () => {
+      const t = i18n.global.t
+      toast(t('toasts.updateAvailable'), {
+        duration: Infinity,
+        action: {
+          label: t('toasts.reload'),
+          onClick: () => {
+            wb.addEventListener('controlling', () => window.location.reload())
+            wb.messageSkipWaiting()
+          },
+        },
+      })
     })
+    void wb.register()
   })
 }
