@@ -1,0 +1,40 @@
+# Crate with PostgreSQL instead of SQLite.
+#
+#   docker compose -f docker/compose.postgres.yaml up -d
+#
+# Change POSTGRES_PASSWORD (and the matching CRATE_DATABASE_URL) first.
+services:
+  crate:
+    image: ghcr.io/crate-docs/crate:latest
+    # build: { context: .., dockerfile: Dockerfile }
+    container_name: crate
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "Etc/UTC"
+      CRATE_DATABASE_URL: "postgres://crate:change-me@db:5432/crate?sslmode=disable"
+
+  db:
+    # pgvector is included for upcoming semantic search.
+    image: pgvector/pgvector:pg17
+    container_name: crate-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crate
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: crate
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crate -d crate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

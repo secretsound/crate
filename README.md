@@ -1,0 +1,110 @@
+# Crate
+
+Crate is a self-hosted document archive, built as a modern alternative to
+paperless-ngx. You upload or scan documents, and Crate OCRs them, makes them
+searchable, and helps you organize them with folders, tags, correspondents and
+document types.
+
+- **One container, one volume.** No required environment variables. A setup
+  wizard in the browser creates the first admin.
+- **SQLite by default, Postgres if you want it.** Full-text search works on both
+  (FTS5 on SQLite, `tsvector` on Postgres).
+- **Real OCR pipeline.** OCRmyPDF and Tesseract produce searchable PDF/A
+  archive copies. Originals are kept unchanged and stored by content hash, so
+  duplicate uploads are detected.
+- **Live progress.** Processing status is pushed to the UI over Server-Sent
+  Events.
+- **Consume folder.** Anything dropped into `/data/consume` (for example from a
+  scanner over SMB) is imported automatically.
+
+> Status: early development (Phase 1–2: foundation and documents MVP).
+
+## Quick start (Docker Compose)
+
+```sh
+mkdir crate && cd crate
+curl -fsSLO https://raw.githubusercontent.com/crate-docs/crate/main/docker/compose.yaml
+docker compose up -d
+```
+
+Then open <http://localhost:8080> and create your admin account.
+
+- Data lives in `./data`: the database, `originals/`, `archive/`, `thumbnails/`
+  and `consume/`.
+- To use Postgres instead of SQLite, use
+  [`docker/compose.postgres.yaml`](docker/compose.postgres.yaml).
+- `PUID`/`PGID` control which user owns the files (default `1000:1000`).
+
+### Configuration
+
+Everything is optional. Settings are read from defaults, then an optional
+`crate.yaml` (in the working directory or `$CRATE_DATA_DIR`), then environment
+variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CRATE_DATA_DIR` | `/data` (falls back to `./data`) | All persistent data |
+| `CRATE_DATABASE_URL` | `sqlite://$DATA/crate.db` | Or `postgres://user:pass@host/db` |
+| `CRATE_LISTEN` | `:8080` | HTTP listen address |
+| `CRATE_BASE_PATH` | (empty) | Serve under a sub-path, e.g. `/crate` |
+| `CRATE_LOW_RESOURCE` | `false` | One worker and lighter processing (Raspberry Pi/NAS) |
+| `CRATE_WORKERS` | auto | Number of concurrent processing jobs |
+| `CRATE_OCR_LANGUAGES` | `eng` | Tesseract languages, e.g. `eng+deu` |
+| `CRATE_CONSUME_ENABLED` | `true` | Watch `$DATA/consume` |
+| `CRATE_CONSUME_SUBDIRS_AS_FOLDERS` | `false` | `consume/Taxes/2025/x.pdf` goes into folder `/Taxes/2025` |
+| `CRATE_MAX_UPLOAD_MB` | `1024` | Maximum upload request size |
+| `CRATE_LOG_LEVEL` / `CRATE_LOG_FORMAT` | `info` / `text` | Logging (`json` for log shippers) |
+
+OCR language and mode can also be changed at runtime in the settings
+(`ocrLanguages`, `ocrMode`: `skip`, `redo`, `force` or `off`).
+
+## API
+
+The REST API lives under `/api/v1`. It accepts a session cookie (from the web
+UI) or an API token: create one with `POST /api/v1/auth/tokens` and send it as
+`Authorization: Bearer crate_...`. Cookie-authenticated write requests must
+include the header `X-Requested-With: crate`.
+
+## Development
+
+Requirements: Go 1.26+ and [Deno](https://deno.com) 2.x. Optional tools that
+enable more features locally: `poppler-utils` (text extraction and PDF
+thumbnails), `ocrmypdf` + `tesseract` (OCR), `libvips-tools` (WebP thumbnails).
+Crate runs without them and logs which features are degraded. The
+[dev container](.devcontainer/README.md) has everything installed.
+
+```sh
+# Backend on :8080, data in ./data
+make dev
+
+# Frontend dev server (proxies the API)
+cd web && deno install && deno task dev
+
+# Tests (SQLite); `make test-pg` also runs them against Postgres in Docker
+make test
+
+# Production binary with the UI embedded, or the container image
+make build
+make docker
+```
+
+Repository layout:
+
+```
+cmd/crate/          CLI: serve, migrate, healthcheck, version
+internal/api/       REST handlers, auth middleware, SSE, SPA serving
+internal/store/     database layer, migrations (sqlite/ and postgres/), FTS
+internal/search/    search query syntax parser
+internal/pipeline/  text extraction, OCR, thumbnails
+internal/ingest/    uploads, dedupe, consume-folder watcher
+internal/jobs/      database-backed job queue and workers
+internal/auth/      argon2id passwords, tokens, OIDC (planned)
+internal/storage/   local filesystem storage (S3 planned)
+internal/events/    in-process pub/sub for SSE
+web/                Vue 3 frontend (embedded into the binary)
+docker/             compose examples and container entrypoint
+```
+
+## License
+
+[AGPL-3.0](LICENSE)

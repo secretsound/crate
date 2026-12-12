@@ -1,0 +1,25 @@
+# Minimal Crate deployment with the built-in SQLite database.
+#
+#   docker compose -f docker/compose.yaml up -d
+#   open http://localhost:8080 and create your admin account
+#
+# Everything (database, originals, archive PDFs, thumbnails) lives in the
+# /data volume. Drop files into <data>/consume to import them automatically.
+services:
+  crate:
+    image: ghcr.io/crate-docs/crate:latest
+    # To build from source instead, uncomment:
+    # build: { context: .., dockerfile: Dockerfile }
+    container_name: crate
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "Etc/UTC"
+      # CRATE_LOW_RESOURCE: "true"   # Raspberry Pi / small NAS
+      # CRATE_OCR_LANGUAGES: "eng+deu"
+      # CRATE_BASE_PATH: "/crate"    # when served under a sub-path

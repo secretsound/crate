@@ -51,16 +51,18 @@ func (t Tools) ThumbnailerAvailable() bool {
 	return t.Vips != "" || t.PDFToPPM != "" || t.Magick != ""
 }
 
-// Missing lists absent tools, for a startup warning.
+// Missing lists absent tools whose absence actually degrades a feature,
+// for a startup warning.
 func (t Tools) Missing() []string {
 	var out []string
-	for name, p := range map[string]string{
-		"pdftotext": t.PDFToText, "pdfinfo": t.PDFInfo, "pdftoppm": t.PDFToPPM, "ocrmypdf": t.OCRmyPDF,
-		"tesseract": t.Tesseract, "vips": t.Vips, "imagemagick": t.Magick,
-	} {
-		if p == "" {
-			out = append(out, name)
-		}
+	if t.PDFToText == "" {
+		out = append(out, "pdftotext (PDF text extraction)")
+	}
+	if t.OCRmyPDF == "" {
+		out = append(out, "ocrmypdf (OCR and archive PDF/A)")
+	}
+	if !t.ThumbnailerAvailable() {
+		out = append(out, "vips/pdftoppm/imagemagick (PDF thumbnails)")
 	}
 	return out
 }

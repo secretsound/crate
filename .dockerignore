@@ -1,0 +1,16 @@
+.git
+.github
+.devcontainer
+.idea
+.vscode
+data
+bin
+dist
+*.test
+*.out
+web/node_modules
+web/dist
+web/.histoire
+web/dev-dist
+web/coverage
+**/.DS_Store

@@ -7,11 +7,14 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"runtime/debug"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/crate-docs/crate/internal/config"
 	"github.com/crate-docs/crate/internal/store"
@@ -33,6 +36,7 @@ Usage:
   crate serve              Start the server (default)
   crate migrate [up|down|status]
                            Manage database migrations
+  crate healthcheck        Exit 0 if the local server is healthy (for Docker)
   crate version            Print the version
 
 Configuration comes from defaults, an optional crate.yaml and CRATE_*
@@ -56,6 +60,8 @@ func run(args []string) error {
 			action = args[0]
 		}
 		return migrateCmd(action)
+	case "healthcheck":
+		return healthcheckCmd()
 	case "version", "--version", "-v":
 		fmt.Println(fullVersion())
 		return nil
@@ -92,6 +98,28 @@ func newLogger(cfg config.Config) *slog.Logger {
 		h = slog.NewTextHandler(os.Stderr, opts)
 	}
 	return slog.New(h)
+}
+
+// healthcheckCmd probes /healthz on the configured listen port.
+func healthcheckCmd() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	_, port, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("parse listen address %q: %w", cfg.Listen, err)
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unhealthy: HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func migrateCmd(action string) error {
