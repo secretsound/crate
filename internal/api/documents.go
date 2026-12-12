@@ -1,0 +1,498 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/crate-docs/crate/internal/ingest"
+	"github.com/crate-docs/crate/internal/pipeline"
+	"github.com/crate-docs/crate/internal/storage"
+	"github.com/crate-docs/crate/internal/store"
+)
+
+var validStatuses = map[string]bool{"pending": true, "processing": true, "ready": true, "failed": true}
+
+func parseLimit(raw string, def, maxV int) (int, error) {
+	if raw == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 {
+		return 0, badRequest("limit must be a positive integer")
+	}
+	return min(n, maxV), nil
+}
+
+func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	limit, err := parseLimit(q.Get("limit"), 50, 200)
+	if err != nil {
+		return err
+	}
+	f := store.DocumentFilter{
+		FolderID:        q.Get("folderId"),
+		Unfiled:         q.Get("unfiled") == "true" || q.Get("unfiled") == "1",
+		TagID:           q.Get("tagId"),
+		CorrespondentID: q.Get("correspondentId"),
+		DocumentTypeID:  q.Get("documentTypeId"),
+		Status:          q.Get("status"),
+		Sort:            q.Get("sort"),
+		Cursor:          q.Get("cursor"),
+		Limit:           limit,
+	}
+	if f.Status != "" && !validStatuses[f.Status] {
+		return badRequest("status must be one of pending, processing, ready, failed")
+	}
+	if f.Sort != "" && !store.ValidSorts[f.Sort] {
+		return badRequest("sort must be one of createdAt, -createdAt, title, -title, documentDate, -documentDate")
+	}
+	docs, next, total, err := s.store.ListDocuments(r.Context(), f)
+	if err != nil {
+		return err
+	}
+	var nextCursor *string
+	if next != "" {
+		nextCursor = &next
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": docs, "nextCursor": nextCursor, "total": total})
+	return nil
+}
+
+func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadMB<<20)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		return badRequest("expected multipart/form-data with one or more 'file' fields")
+	}
+	var (
+		files    []*ingest.Spooled
+		folderID string
+		title    string
+	)
+	defer func() {
+		for _, f := range files {
+			f.Cleanup()
+		}
+	}()
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return badRequest("invalid multipart body: %v", err)
+		}
+		switch part.FormName() {
+		case "file":
+			if part.FileName() == "" {
+				part.Close()
+				return badRequest("file field is missing a filename")
+			}
+			sp, err := s.ingest.Spool(part, part.FileName())
+			part.Close()
+			if err != nil {
+				var mbe *http.MaxBytesError
+				if errors.As(err, &mbe) {
+					return err
+				}
+				return fmt.Errorf("spool upload: %w", err)
+			}
+			files = append(files, sp)
+		case "folderId", "title":
+			b, err := io.ReadAll(io.LimitReader(part, 4096))
+			part.Close()
+			if err != nil {
+				return badRequest("invalid form field")
+			}
+			if part.FormName() == "folderId" {
+				folderID = strings.TrimSpace(string(b))
+			} else {
+				title = strings.TrimSpace(string(b))
+			}
+		default:
+			part.Close()
+		}
+	}
+	if len(files) == 0 {
+		return badRequest("no files uploaded; use one or more 'file' fields")
+	}
+	for _, f := range files {
+		if f.Size == 0 {
+			return badRequest("file %q is empty", f.Filename)
+		}
+	}
+	opts := ingest.Options{OwnerID: userIDPtr(r.Context()), Source: "upload"}
+	if folderID != "" {
+		if _, err := s.store.GetFolder(r.Context(), folderID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return &apiError{http.StatusBadRequest, "invalid_reference", "folder not found"}
+			}
+			return err
+		}
+		opts.FolderID = &folderID
+	}
+	if len(files) == 1 {
+		opts.Title = title
+	}
+	out := make([]*store.Document, 0, len(files))
+	for _, f := range files {
+		doc, err := s.ingest.Ingest(r.Context(), f, opts)
+		if err != nil {
+			return err
+		}
+		out = append(out, doc)
+	}
+	files = nil
+	writeJSON(w, http.StatusCreated, items[*store.Document]{Items: out})
+	return nil
+}
+
+func (s *Server) loadDocument(r *http.Request) (*store.Document, error) {
+	d, err := s.store.GetDocument(r.Context(), chi.URLParam(r, "id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, notFound("document")
+	}
+	return d, err
+}
+
+func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) error {
+	d, err := s.loadDocument(r)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, d)
+	return nil
+}
+
+func validDate(s string) bool {
+	_, err := time.Parse("2006-01-02", s)
+	return err == nil
+}
+
+func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	var p patchFields
+	if err := decodeJSON(r, &p); err != nil {
+		return err
+	}
+	var (
+		patch store.DocumentPatch
+		err   error
+	)
+	if patch.Title, err = p.optString("title"); err != nil {
+		return err
+	}
+	if patch.Title.Set && (patch.Title.Value == nil || strings.TrimSpace(*patch.Title.Value) == "") {
+		return badRequest("title cannot be empty")
+	}
+	if patch.FolderID, err = p.optID("folderId"); err != nil {
+		return err
+	}
+	if patch.CorrespondentID, err = p.optID("correspondentId"); err != nil {
+		return err
+	}
+	if patch.DocumentTypeID, err = p.optID("documentTypeId"); err != nil {
+		return err
+	}
+	if patch.Notes, err = p.optString("notes"); err != nil {
+		return err
+	}
+	if patch.DocumentDate, err = p.optString("documentDate"); err != nil {
+		return err
+	}
+	if v := patch.DocumentDate.Value; v != nil {
+		if *v == "" {
+			patch.DocumentDate.Value = nil
+		} else if len(*v) >= 10 && validDate((*v)[:10]) {
+			d := (*v)[:10] // accept full RFC3339 timestamps, keep the date
+			patch.DocumentDate.Value = &d
+		} else {
+			return badRequest("documentDate must be YYYY-MM-DD or null")
+		}
+	}
+	if p.has("tagIds") {
+		patch.TagIDs.Set = true
+		if !p.isNull("tagIds") {
+			var tags []string
+			if err := json.Unmarshal(p["tagIds"], &tags); err != nil {
+				return badRequest("tagIds must be an array of strings")
+			}
+			patch.TagIDs.Value = &tags
+		}
+	}
+	if p.has("asn") {
+		patch.ASN.Set = true
+		if !p.isNull("asn") {
+			var n float64
+			if err := json.Unmarshal(p["asn"], &n); err != nil || n < 0 || n != float64(int64(n)) {
+				return badRequest("asn must be a non-negative integer or null")
+			}
+			v := int64(n)
+			patch.ASN.Value = &v
+		}
+	}
+	if err := s.store.UpdateDocument(r.Context(), id, patch); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("document")
+		}
+		return err
+	}
+	d, err := s.store.GetDocument(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	fields := make([]string, 0, len(p))
+	for k := range p {
+		fields = append(fields, k)
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.update", "document", id, map[string]any{"fields": fields})
+	s.broker.Document("updated", id)
+	writeJSON(w, http.StatusOK, d)
+	return nil
+}
+
+func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	if err := s.store.TrashDocument(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("document")
+		}
+		return err
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.trash", "document", id, nil)
+	s.broker.Document("deleted", id)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+var validBulkActions = map[string]bool{
+	"delete": true, "move": true, "addTags": true, "removeTags": true, "setCorrespondent": true, "setDocumentType": true,
+}
+
+func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		IDs             []string `json:"ids"`
+		Action          string   `json:"action"`
+		FolderID        *string  `json:"folderId"`
+		TagIDs          []string `json:"tagIds"`
+		CorrespondentID *string  `json:"correspondentId"`
+		DocumentTypeID  *string  `json:"documentTypeId"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if !validBulkActions[body.Action] {
+		return badRequest("action must be one of delete, move, addTags, removeTags, setCorrespondent, setDocumentType")
+	}
+	if len(body.IDs) == 0 {
+		return badRequest("ids is required")
+	}
+	if len(body.IDs) > 5000 {
+		return badRequest("too many ids (max 5000)")
+	}
+	emptyToNil := func(p *string) *string {
+		if p != nil && *p == "" {
+			return nil
+		}
+		return p
+	}
+	n, err := s.store.BulkUpdate(r.Context(), store.BulkAction{
+		IDs: body.IDs, Action: body.Action, FolderID: emptyToNil(body.FolderID), TagIDs: body.TagIDs,
+		CorrespondentID: emptyToNil(body.CorrespondentID), DocumentTypeID: emptyToNil(body.DocumentTypeID),
+	})
+	if err != nil {
+		return err
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.bulk_"+body.Action, "document", "", map[string]any{"ids": body.IDs, "updated": n})
+	evType := "updated"
+	if body.Action == "delete" {
+		evType = "deleted"
+	}
+	for _, id := range body.IDs {
+		s.broker.Document(evType, id)
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"updated": n})
+	return nil
+}
+
+func (s *Server) documentContent(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	text, err := s.store.GetDocumentContent(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("document")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": text})
+	return nil
+}
+
+func (s *Server) documentThumbnail(w http.ResponseWriter, r *http.Request) error {
+	d, err := s.loadDocument(r)
+	if err != nil {
+		return err
+	}
+	if d.ThumbnailKey == nil {
+		return notFound("thumbnail")
+	}
+	ctype := "image/png"
+	switch path.Ext(*d.ThumbnailKey) {
+	case ".webp":
+		ctype = "image/webp"
+	case ".jpg", ".jpeg":
+		ctype = "image/jpeg"
+	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	return s.serveObject(w, r, *d.ThumbnailKey, ctype, "", d.UpdatedAt)
+}
+
+func (s *Server) documentPreview(w http.ResponseWriter, r *http.Request) error {
+	d, err := s.loadDocument(r)
+	if err != nil {
+		return err
+	}
+	key, ctype, name := d.OriginalKey, d.MimeType, d.OriginalFilename
+	if d.HasArchive {
+		key, ctype, name = *d.ArchiveKey, "application/pdf", archiveName(d.OriginalFilename)
+	}
+	if !safeInline(ctype) {
+		// Never let uploaded HTML/SVG run scripts on our origin.
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
+	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	return s.serveObject(w, r, key, ctype, disposition("inline", name), d.UpdatedAt)
+}
+
+func (s *Server) documentDownload(w http.ResponseWriter, r *http.Request) error {
+	d, err := s.loadDocument(r)
+	if err != nil {
+		return err
+	}
+	key, ctype, name := d.OriginalKey, d.MimeType, d.OriginalFilename
+	if r.URL.Query().Get("original") != "true" && d.HasArchive {
+		key, ctype, name = *d.ArchiveKey, "application/pdf", archiveName(d.OriginalFilename)
+	}
+	w.Header().Set("Cache-Control", "private, no-cache")
+	return s.serveObject(w, r, key, ctype, disposition("attachment", name), d.UpdatedAt)
+}
+
+func safeInline(ctype string) bool {
+	return ctype == "application/pdf" || (strings.HasPrefix(ctype, "image/") && ctype != "image/svg+xml")
+}
+
+func archiveName(original string) string {
+	return strings.TrimSuffix(original, path.Ext(original)) + ".pdf"
+}
+
+func disposition(kind, filename string) string {
+	if v := mime.FormatMediaType(kind, map[string]string{"filename": filename}); v != "" {
+		return v
+	}
+	return kind
+}
+
+// serveObject streams a stored file with Range and conditional request
+// support.
+func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, key, ctype, disp string, modTime time.Time) error {
+	f, info, err := s.storage.Open(r.Context(), key)
+	if errors.Is(err, storage.ErrNotFound) {
+		return notFound("file")
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", ctype)
+	if disp != "" {
+		w.Header().Set("Content-Disposition", disp)
+	}
+	if info.ModTime.After(modTime) {
+		modTime = info.ModTime
+	}
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, modTime.UnixNano(), info.Size))
+	http.ServeContent(w, r, "", modTime, f)
+	return nil
+}
+
+func (s *Server) restoreDocument(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	if err := s.store.RestoreDocument(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("trashed document")
+		}
+		return err
+	}
+	d, err := s.store.GetDocument(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.restore", "document", id, nil)
+	s.broker.Document("updated", id)
+	writeJSON(w, http.StatusOK, d)
+	return nil
+}
+
+func (s *Server) reprocessDocument(w http.ResponseWriter, r *http.Request) error {
+	d, err := s.loadDocument(r)
+	if err != nil {
+		return err
+	}
+	if err := s.store.SetDocumentStatus(r.Context(), d.ID, store.StatusPending, nil); err != nil {
+		return err
+	}
+	if _, err := s.queue.Enqueue(r.Context(), pipeline.JobType, &d.ID, pipeline.Payload{DocumentID: d.ID}); err != nil {
+		return err
+	}
+	d.Status, d.Error = store.StatusPending, nil
+	s.broker.Document("updated", d.ID)
+	writeJSON(w, http.StatusAccepted, d)
+	return nil
+}
+
+func (s *Server) listTrash(w http.ResponseWriter, r *http.Request) error {
+	docs, err := s.store.ListTrash(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, items[*store.Document]{Items: docs})
+	return nil
+}
+
+func (s *Server) purgeDocument(w http.ResponseWriter, r *http.Request) error {
+	id := chi.URLParam(r, "id")
+	if err := s.ingest.Purge(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("trashed document")
+		}
+		return err
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.purge", "document", id, nil)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) emptyTrash(w http.ResponseWriter, r *http.Request) error {
+	docs, err := s.store.ListTrash(r.Context())
+	if err != nil {
+		return err
+	}
+	for _, d := range docs {
+		if err := s.ingest.Purge(r.Context(), d.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "trash.empty", "document", "", map[string]int{"count": len(docs)})
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}

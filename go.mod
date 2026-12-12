@@ -3,10 +3,13 @@ module github.com/crate-docs/crate
 go 1.27.5
 
 require (
+	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/pressly/goose/v3 v3.30.2
+	golang.org/x/crypto v0.60.0
+	golang.org/x/image v0.49.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
