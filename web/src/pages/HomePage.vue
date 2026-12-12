@@ -105,7 +105,7 @@ const isEmpty = computed(() => stats.isSuccess.value && stats.data.value?.docume
       <section aria-labelledby="recent-title" class="min-w-0">
         <div class="mb-3 flex items-center justify-between">
           <h2 id="recent-title" class="text-[15px] font-semibold tracking-tight">{{ t('home.recent') }}</h2>
-          <Button variant="link" size="sm" as="a" href="/documents" @click.prevent="router.push('/documents')">
+          <Button variant="link" size="sm" as="a" :href="router.resolve('/documents').href" @click.prevent="router.push('/documents')">
             {{ t('home.viewAll') }} <ArrowRight class="size-3.5" />
           </Button>
         </div>

@@ -1,6 +1,7 @@
+import { BASE_PATH } from '@/lib/base'
 import type { ApiErrorBody } from './types'
 
-export const API_BASE = '/api/v1'
+export const API_BASE = `${BASE_PATH}/api/v1`
 
 export class ApiError extends Error {
   readonly status: number

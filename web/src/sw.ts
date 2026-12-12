@@ -9,14 +9,20 @@ export const SHARE_CACHE = 'crate-share-target'
 precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 
-// SPA navigation fallback, but never for the API.
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//, /^\/healthz/] }))
+// Path the app is served under (CRATE_BASE_PATH), with a trailing slash.
+const BASE = new URL(self.registration.scope).pathname
+const escaped = BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// Web Share Target: the OS POSTs shared files to /share. Stash them in a cache
+// SPA navigation fallback, but never for the API.
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: [new RegExp(`^${escaped}(api/|healthz)`)] }),
+)
+
+// Web Share Target: the OS POSTs shared files to <base>/share. Stash them in a cache
 // and redirect to the /share page, which uploads them.
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
-  if (event.request.method !== 'POST' || url.pathname !== '/share') return
+  if (event.request.method !== 'POST' || url.pathname !== `${BASE}share`) return
   event.respondWith(
     (async () => {
       const form = await event.request.formData()
@@ -36,7 +42,7 @@ self.addEventListener('fetch', (event) => {
           ),
         ),
       )
-      return Response.redirect(`/share?count=${files.length}`, 303)
+      return Response.redirect(`${BASE}share?count=${files.length}`, 303)
     })(),
   )
 })

@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import * as api from '@/api'
 import { ApiError } from '@/api'
+import { BASE_PATH } from '@/lib/base'
 import { queryClient } from '@/queries/client'
 import { qk } from '@/queries/keys'
 
@@ -87,7 +88,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 export const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(`${BASE_PATH}/`),
   routes,
   scrollBehavior(to, _from, saved) {
     if (saved) return saved
