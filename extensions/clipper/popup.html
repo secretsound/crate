@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Crate Web Clipper</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="popup">
+    <header>
+      <h1>Save to Crate</h1>
+      <a href="options.html" id="open-options" class="link" target="_blank" rel="noopener">Options</a>
+    </header>
+
+    <p id="setup" class="notice" hidden>
+      Set your Crate address and API token first.
+      <button type="button" id="setup-btn" class="link">Open options</button>
+    </p>
+
+    <form id="form" hidden>
+      <label>Title <input id="title" type="text" maxlength="200" autocomplete="off" /></label>
+      <p id="url" class="muted url"></p>
+      <label>Folder
+        <select id="folder"><option value="">Inbox</option></select>
+      </label>
+      <label>Tags <input id="tags" type="text" placeholder="comma, separated" autocomplete="off" /></label>
+      <label>Note <textarea id="notes" rows="2"></textarea></label>
+      <label id="selection-row" class="check" hidden>
+        <input id="selection" type="checkbox" checked />
+        <span>Include selected text <span id="selection-preview" class="muted"></span></span>
+      </label>
+      <button type="submit" id="save" class="primary">Save page</button>
+    </form>
+
+    <p id="status" role="status" aria-live="polite"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,35 @@
+# Adds a Samba (SMB/CIFS) share of Crate's consume folder, for scan-to-folder
+# printers and scanners that only speak SMB. Use it together with compose.yaml:
+#
+#   docker compose -f docker/compose.yaml -f docker/compose.smb.yaml up -d
+#
+# Point the scanner at  \\<docker-host>\crate  (SMB, port 445) with the user and
+# password below. Anything it writes lands in <data>/consume, which Crate
+# imports and files like any other upload. Crate itself serves no SMB.
+#
+# Files are written as PUID:PGID (the same user Crate runs as) with mode 0664 so
+# Crate can always read and remove them. Change SMB_PASSWORD before you start.
+#
+# Very old scanners may only offer SMBv1/NTLMv1. That protocol is insecure and
+# disabled by default; if you must, mount your own smb.conf (see the image's
+# documentation) with `server min protocol = NT1` and keep the share on a
+# network segment you trust. WebDAV or FTP from Crate itself are better choices
+# when the device offers them.
+services:
+  samba:
+    image: dockurr/samba:latest
+    container_name: crate-smb
+    restart: unless-stopped
+    ports:
+      - "445:445"
+    environment:
+      NAME: "crate"                       # share name: \\host\crate
+      USER: "${SMB_USER:-scanner}"
+      PASS: "${SMB_PASSWORD:-change-me}"
+      UID: "${PUID:-1000}"
+      GID: "${PGID:-1000}"
+      RW: "true"
+    volumes:
+      - ./data/consume:/storage            # the same folder Crate watches
+    depends_on:
+      - crate

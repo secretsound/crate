@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Crate Web Clipper options</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="options">
+    <main>
+      <h1>Crate Web Clipper</h1>
+      <p class="muted">Pages are saved to your own Crate server. Nothing is sent anywhere else.</p>
+      <form id="form">
+        <label>Crate address
+          <input id="server" type="url" placeholder="https://crate.example.com" required autocomplete="off" />
+        </label>
+        <label>API token
+          <input id="token" type="password" placeholder="crate_…" required autocomplete="off" />
+        </label>
+        <p class="muted">Create a token in Crate under API tokens, with the <strong>write</strong> scope.</p>
+        <label>Default folder ID <span class="muted">(optional)</span>
+          <input id="folder" type="text" autocomplete="off" />
+        </label>
+        <label>Default tags <span class="muted">(optional, comma separated)</span>
+          <input id="tags" type="text" autocomplete="off" />
+        </label>
+        <div class="row">
+          <button type="submit" class="primary">Save and test</button>
+        </div>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

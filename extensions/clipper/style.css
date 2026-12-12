@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; font: 13px/1.45 system-ui, sans-serif; }
+body { margin: 0; }
+body.popup { width: 340px; padding: 12px 14px 14px; }
+body.options main { max-width: 480px; margin: 32px auto; padding: 0 16px; }
+header { display: flex; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 15px; margin: 0 0 8px; }
+form { display: grid; gap: 10px; }
+label { display: grid; gap: 3px; font-weight: 500; }
+label.check { display: flex; gap: 6px; align-items: flex-start; font-weight: 400; }
+input[type="text"], input[type="url"], input[type="password"], select, textarea {
+  font: inherit; padding: 6px 8px; border: 1px solid #8884; border-radius: 6px; background: Field; color: FieldText; width: 100%; box-sizing: border-box;
+}
+textarea { resize: vertical; }
+button { font: inherit; cursor: pointer; }
+button.primary { padding: 7px 12px; border: 0; border-radius: 6px; background: #4f46e5; color: #fff; font-weight: 600; }
+button.primary:disabled { opacity: 0.55; cursor: default; }
+button.link, a.link { background: none; border: 0; padding: 0; color: #4f46e5; text-decoration: underline; }
+.muted { color: #888; font-weight: 400; margin: 0; }
+.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.notice { margin: 4px 0 8px; }
+#status { min-height: 1.4em; margin: 10px 0 0; }
+#status.ok { color: #15803d; }
+#status.error { color: #b91c1c; }
