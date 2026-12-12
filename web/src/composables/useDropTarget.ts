@@ -7,7 +7,7 @@ import { useUploads } from '@/stores/uploads'
 
 /**
  * Makes an element a drop target for documents/folders (move) and files (upload).
- * `folderId: null` means "Unfiled" / root.
+ * `folderId: null` means "Unfiled" / root. Keys are bare event names for `v-on="handlers"`.
  */
 export function useFolderDropTarget(getFolderId: () => ID | null, opts: { acceptFiles?: boolean } = {}) {
   const over = ref(false)
@@ -20,23 +20,23 @@ export function useFolderDropTarget(getFolderId: () => ID | null, opts: { accept
   }
 
   const handlers = {
-    onDragenter(e: DragEvent) {
+    dragenter(e: DragEvent) {
       if (!accepts(e)) return
       e.preventDefault()
       depth++
       over.value = true
     },
-    onDragover(e: DragEvent) {
+    dragover(e: DragEvent) {
       if (!accepts(e)) return
       e.preventDefault()
       e.stopPropagation()
       if (e.dataTransfer) e.dataTransfer.dropEffect = dragKind(e) === 'files' ? 'copy' : 'move'
     },
-    onDragleave() {
+    dragleave() {
       depth = Math.max(0, depth - 1)
       if (depth === 0) over.value = false
     },
-    onDrop(e: DragEvent) {
+    drop(e: DragEvent) {
       if (!accepts(e)) return
       e.preventDefault()
       e.stopPropagation()
