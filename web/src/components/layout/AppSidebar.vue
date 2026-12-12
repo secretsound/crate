@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   ChevronRight,
-  FileText,
   FolderTree,
   Home,
   Inbox,
@@ -104,13 +103,6 @@ watch(
         </div>
         <NavItem to="/search" :icon="Search" :label="t('nav.search')" :collapsed="collapsed" />
         <NavItem to="/ask" :icon="MessageCircle" :label="t('nav.ask')" :collapsed="collapsed" />
-        <NavItem
-          to="/documents"
-          :icon="FileText"
-          :label="t('nav.allDocuments')"
-          :collapsed="collapsed"
-          :active="route.name === 'documents' && !smartActive"
-        />
       </div>
 
       <section
@@ -139,6 +131,15 @@ watch(
 
         <div v-show="isOpen(section.id)" :id="`sidebar-${section.id}-items`" class="flex flex-col gap-0.5">
           <template v-if="section.id === 'library'">
+            <NavItem
+              v-for="item in section.items.slice(0, 1)"
+              :key="item.id"
+              :to="item.to"
+              :icon="item.icon"
+              :label="item.label"
+              :collapsed="collapsed"
+              :active="item.active && !smartActive"
+            />
             <NavItem
               v-if="collapsed"
               :to="{ name: 'folders' }"
@@ -193,7 +194,7 @@ watch(
           </template>
 
           <NavItem
-            v-for="item in section.items"
+            v-for="item in section.id === 'library' ? section.items.slice(1) : section.items"
             :key="item.id"
             :to="item.to"
             :icon="item.icon"

@@ -4,10 +4,13 @@ import {
   Cable,
   Copy,
   DatabaseBackup,
+  FileText,
+  KeyRound,
   ListTodo,
   Server,
   Shapes,
   SlidersHorizontal,
+  Sparkles,
   Tag,
   Trash2,
   UserCog,
@@ -52,6 +55,55 @@ export interface NavSection {
   items: NavLink[]
 }
 
+type Translate = (key: string) => string
+
+/**
+ * Pure builder for the grouped navigation so the order can be tested.
+ * Library lists All documents first; the sidebar and phone menu render the
+ * folder tree and smart folders directly after it, before the rest.
+ */
+export function buildNavSections(t: Translate, opts: { isAdmin: boolean; path?: string; routeName?: string }): NavSection[] {
+  const path = opts.path ?? ''
+  const library: NavLink[] = [
+    { id: 'documents', to: '/documents', icon: FileText, label: t('nav.allDocuments'), active: opts.routeName === 'documents' },
+    { id: 'duplicates', to: '/duplicates', icon: Copy, label: t('nav.duplicates') },
+    { id: 'trash', to: '/trash', icon: Trash2, label: t('nav.trash') },
+  ]
+  const organize: NavLink[] = [
+    { id: 'tags', to: '/tags', icon: Tag, label: t('nav.tags') },
+    { id: 'entities', to: '/entities', icon: Boxes, label: t('nav.entities') },
+    { id: 'correspondents', to: '/correspondents', icon: Users, label: t('nav.correspondents') },
+    { id: 'kinds', to: '/kinds', icon: Shapes, label: t('nav.documentTypes') },
+    { id: 'fields', to: '/fields', icon: SlidersHorizontal, label: t('nav.fields') },
+  ]
+  const automate: NavLink[] = [
+    { id: 'sources', to: '/sources', icon: Cable, label: t('nav.sources') },
+    {
+      id: 'automations',
+      to: '/automations',
+      icon: Workflow,
+      label: t('nav.automations'),
+      active: path.startsWith('/automations') && opts.routeName !== 'destinations',
+    },
+    { id: 'notifications', to: '/automations/destinations', icon: BellRing, label: t('nav.notifications') },
+    { id: 'api-tokens', to: '/api-tokens', icon: KeyRound, label: t('nav.apiTokens') },
+  ]
+  const admin: NavLink[] = [
+    { id: 'users', to: '/admin/users', icon: UserCog, label: t('nav.users') },
+    { id: 'ai', to: '/admin/ai', icon: Sparkles, label: t('nav.ai') },
+    { id: 'jobs', to: '/admin/jobs', icon: ListTodo, label: t('nav.jobs') },
+    { id: 'system', to: '/admin/system', icon: Server, label: t('nav.system') },
+    { id: 'data', to: '/admin/data', icon: DatabaseBackup, label: t('nav.importExport') },
+  ]
+  const out: NavSection[] = [
+    { id: 'library', label: t('nav.library'), items: library },
+    { id: 'organize', label: t('nav.organize'), items: organize },
+    { id: 'automate', label: t('nav.automate'), items: automate },
+  ]
+  if (opts.isAdmin) out.push({ id: 'admin', label: t('nav.admin'), items: admin })
+  return out
+}
+
 /** Grouped secondary navigation shared by the sidebar and the mobile account menu. */
 export function useNavSections() {
   const { t } = useI18n()
@@ -59,48 +111,10 @@ export function useNavSections() {
   const me = useMe()
   const isAdmin = computed(() => me.data.value?.role === 'admin')
 
-  /** Folders and smart folders render above these in the sidebar. */
-  const library = computed<NavLink[]>(() => [
-    { id: 'duplicates', to: '/duplicates', icon: Copy, label: t('nav.duplicates') },
-    { id: 'trash', to: '/trash', icon: Trash2, label: t('nav.trash') },
-  ])
+  const sections = computed<NavSection[]>(() =>
+    buildNavSections((k) => t(k), { isAdmin: isAdmin.value, path: route.path, routeName: String(route.name ?? '') }),
+  )
+  const byId = (id: NavSection['id']) => computed(() => sections.value.find((s) => s.id === id)?.items ?? [])
 
-  const organize = computed<NavLink[]>(() => [
-    { id: 'tags', to: '/tags', icon: Tag, label: t('nav.tags') },
-    { id: 'entities', to: '/entities', icon: Boxes, label: t('nav.entities') },
-    { id: 'correspondents', to: '/correspondents', icon: Users, label: t('nav.correspondents') },
-    { id: 'kinds', to: '/kinds', icon: Shapes, label: t('nav.documentTypes') },
-    { id: 'fields', to: '/fields', icon: SlidersHorizontal, label: t('nav.fields') },
-  ])
-
-  const automate = computed<NavLink[]>(() => [
-    { id: 'sources', to: '/sources', icon: Cable, label: t('nav.sources') },
-    {
-      id: 'automations',
-      to: '/automations',
-      icon: Workflow,
-      label: t('nav.automations'),
-      active: route.path.startsWith('/automations') && route.name !== 'destinations',
-    },
-    { id: 'notifications', to: '/automations/destinations', icon: BellRing, label: t('nav.notifications') },
-  ])
-
-  const admin = computed<NavLink[]>(() => [
-    { id: 'users', to: '/admin/users', icon: UserCog, label: t('nav.users') },
-    { id: 'jobs', to: '/admin/jobs', icon: ListTodo, label: t('nav.jobs') },
-    { id: 'system', to: '/admin/system', icon: Server, label: t('nav.system') },
-    { id: 'data', to: '/admin/data', icon: DatabaseBackup, label: t('nav.importExport') },
-  ])
-
-  const sections = computed<NavSection[]>(() => {
-    const out: NavSection[] = [
-      { id: 'library', label: t('nav.library'), items: library.value },
-      { id: 'organize', label: t('nav.organize'), items: organize.value },
-      { id: 'automate', label: t('nav.automate'), items: automate.value },
-    ]
-    if (isAdmin.value) out.push({ id: 'admin', label: t('nav.admin'), items: admin.value })
-    return out
-  })
-
-  return { sections, library, organize, automate, admin, isAdmin }
+  return { sections, library: byId('library'), organize: byId('organize'), automate: byId('automate'), admin: byId('admin'), isAdmin }
 }

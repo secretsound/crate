@@ -78,6 +78,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'nav.users', admin: true },
       },
       {
+        path: 'admin/ai',
+        name: 'admin-ai',
+        component: () => import('@/pages/admin/AIPage.vue'),
+        meta: { title: 'nav.ai', admin: true },
+      },
+      {
         path: 'admin/jobs',
         name: 'jobs',
         component: () => import('@/pages/JobsPage.vue'),
@@ -132,6 +138,15 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/SourcesPage.vue'),
         meta: { title: 'nav.sources' },
       },
+      {
+        path: 'api-tokens',
+        name: 'api-tokens',
+        component: () => import('@/pages/ApiTokensPage.vue'),
+        meta: { title: 'nav.apiTokens' },
+      },
+      { path: 'settings/ai', redirect: { name: 'admin-ai' } },
+      { path: 'settings/tokens', redirect: { name: 'api-tokens' } },
+      { path: 'settings/api-tokens', redirect: { name: 'api-tokens' } },
       { path: 'settings/sources', redirect: (to) => ({ name: 'sources', query: to.query, hash: to.hash }) },
       { path: 'share', name: 'share', component: () => import('@/pages/SharePage.vue'), meta: { title: 'share.title' } },
       { path: 'ask', name: 'ask', component: () => import('@/pages/AskPage.vue'), meta: { title: 'nav.ask' } },

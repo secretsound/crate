@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
-import { Bookmark, FileText, FolderTree, Keyboard, LogOut, MessageCircle, Monitor, Moon, Settings, Sun } from '@lucide/vue'
+import { Bookmark, FolderTree, Keyboard, LogOut, MessageCircle, Monitor, Moon, Settings, Sun } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -30,7 +30,6 @@ const menuTop = computed<NavLink[]>(() =>
   isMobile.value
     ? [
         { id: 'ask', to: '/ask', icon: MessageCircle, label: t('nav.ask') },
-        { id: 'documents', to: '/documents', icon: FileText, label: t('nav.allDocuments') },
       ]
     : [],
 )
@@ -41,7 +40,16 @@ const menuSections = computed(() => {
     .map((v) => ({ id: `view-${v.id}`, to: v.query.replace(/^\?/, '') ? `/documents?${v.query.replace(/^\?/, '')}` : '/documents', icon: Bookmark, label: v.name }))
   return nav.sections.value.map((section) =>
     section.id === 'library'
-      ? { ...section, items: [{ id: 'folders', to: '/folders', icon: FolderTree, label: t('nav.folders') }, ...smart, ...section.items] }
+      ? {
+          ...section,
+          // All documents, then Folders and smart folders, then the rest.
+          items: [
+            ...section.items.slice(0, 1),
+            { id: 'folders', to: '/folders', icon: FolderTree, label: t('nav.folders') },
+            ...smart,
+            ...section.items.slice(1),
+          ],
+        }
       : section,
   )
 })

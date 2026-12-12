@@ -56,7 +56,7 @@ async function copy() {
 
 <template>
   <section class="rounded-xl border border-border bg-card p-5 shadow-xs" aria-labelledby="s-tokens">
-    <h2 id="s-tokens" class="text-[15px] font-semibold tracking-tight">{{ t('settings.tokens') }}</h2>
+    <h2 id="s-tokens" class="text-[15px] font-semibold tracking-tight">{{ t('tokens.createTitle') }}</h2>
     <p class="mt-0.5 text-sm text-muted-foreground">{{ t('settings.tokensBody') }}</p>
 
     <form class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end" @submit.prevent="create">

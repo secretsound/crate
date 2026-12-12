@@ -87,16 +87,16 @@ const staticItems = computed<PaletteItem[]>(() => [
   { id: 'a-keys', group: 'actions', label: t('palette.shortcuts'), icon: Keyboard, keywords: 'help keyboard', run: () => (ui.shortcutsOpen = true) },
   { id: 'p-home', group: 'pages', label: t('nav.home'), icon: Home, keywords: 'dashboard', run: () => go('/') },
   { id: 'p-inbox', group: 'pages', label: t('nav.inbox'), icon: Inbox, keywords: 'unfiled', run: () => go('/inbox') },
-  { id: 'p-docs', group: 'pages', label: t('nav.allDocuments'), icon: FileText, run: () => go('/documents') },
   { id: 'p-folders', group: 'pages', label: t('nav.folders'), icon: Folder, run: () => go('/folders') },
   { id: 'p-search', group: 'pages', label: t('nav.search'), icon: Search, run: () => go('/search') },
   { id: 'p-ask', group: 'pages', label: t('nav.ask'), icon: MessageCircle, keywords: 'chat ask archive ai', run: () => go('/ask') },
   ...navPages.value,
-  { id: 'p-settings', group: 'pages', label: t('nav.settings'), icon: Settings, keywords: 'preferences theme accent password tokens account', run: () => go('/settings') },
+  { id: 'p-settings', group: 'pages', label: t('nav.settings'), icon: Settings, keywords: 'preferences theme accent password account', run: () => go('/settings') },
 ])
 
 // Every sidebar section entry is a palette page; these add search words.
 const NAV_KEYWORDS: Record<string, string> = {
+  documents: 'library everything browse',
   trash: 'deleted restore',
   tags: 'labels',
   entities: 'people persons family pets cats dogs vehicles cars homes properties',
@@ -107,6 +107,8 @@ const NAV_KEYWORDS: Record<string, string> = {
   fields: 'custom fields metadata',
   duplicates: 'dupes similar',
   notifications: 'destinations push email webhook ntfy',
+  'api-tokens': 'api tokens mcp connect claude bearer scripts keys',
+  ai: 'ai models ollama openai anthropic embedding matching thresholds assistant',
   users: 'accounts members admin add user invite',
   jobs: 'queue processing failed retry',
   system: 'status health ocr version',

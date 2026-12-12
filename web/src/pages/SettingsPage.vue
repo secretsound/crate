@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { BellRing, Check, Monitor, Moon, Smartphone, Sun, UserCog } from '@lucide/vue'
-import { computed } from 'vue'
+import { Check, Monitor, Moon, Smartphone, Sun } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import Avatar from '@/components/ui/Avatar.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
-import AISection from '@/components/settings/AISection.vue'
 import PasswordSection from '@/components/settings/PasswordSection.vue'
-import TokensSection from '@/components/settings/TokensSection.vue'
 import { useMe } from '@/queries'
 import { ACCENTS, ACCENT_SWATCH } from '@/lib/palette'
 import { formatDate } from '@/lib/format'
@@ -18,10 +14,8 @@ import { usePreferences, type Theme } from '@/stores/preferences'
 import { installPrompt, isStandalone, promptInstall } from '@/pwa'
 
 const { t, locale } = useI18n()
-const router = useRouter()
 const prefs = usePreferences()
 const me = useMe()
-const isAdmin = computed(() => me.data.value?.role === 'admin')
 
 const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
   { value: 'light', icon: Sun, label: 'topbar.themeLight' },
@@ -130,30 +124,6 @@ const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
       </section>
 
       <PasswordSection />
-      <TokensSection />
-
-      <section class="flex items-start gap-4 rounded-xl border border-border bg-card p-5 shadow-xs">
-        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><BellRing class="size-4" /></div>
-        <div class="min-w-0 flex-1">
-          <h2 class="text-[15px] font-semibold tracking-tight">{{ t('settings.notifications') }}</h2>
-          <p class="mt-0.5 text-sm text-muted-foreground">{{ t('settings.notificationsBody') }}</p>
-          <Button class="mt-3" variant="secondary" @click="router.push('/automations/destinations')">{{ t('settings.openNotifications') }}</Button>
-        </div>
-      </section>
-
-      <AISection v-if="isAdmin" />
-
-      <section v-if="isAdmin" class="flex items-start gap-4 rounded-xl border border-border bg-card p-5 shadow-xs" data-testid="settings-admin-link">
-        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><UserCog class="size-4" /></div>
-        <div class="min-w-0 flex-1">
-          <h2 class="text-[15px] font-semibold tracking-tight">{{ t('nav.users') }}</h2>
-          <p class="mt-0.5 text-sm text-muted-foreground">{{ t('admin.settingsUsersLink') }}</p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <Button variant="secondary" @click="router.push('/admin/users')">{{ t('admin.openUsers') }}</Button>
-            <Button variant="ghost" @click="router.push('/admin/system')">{{ t('admin.openSystem') }}</Button>
-          </div>
-        </div>
-      </section>
     </div>
   </div>
 </template>

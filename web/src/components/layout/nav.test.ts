@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { savedViewMatches } from './nav'
+import { buildNavSections, savedViewMatches } from './nav'
 
 describe('savedViewMatches', () => {
   it('matches the same query regardless of order', () => {
@@ -11,5 +11,36 @@ describe('savedViewMatches', () => {
     expect(savedViewMatches('tag=a', '/folders', { tag: 'a' })).toBe(false)
     expect(savedViewMatches('tag=a', '/documents', {})).toBe(false)
     expect(savedViewMatches('tag=a', '/documents', { tag: 'a', status: 'ready' })).toBe(false)
+  })
+})
+
+const t = (key: string) => key
+const ids = (section: { items: { id: string }[] }) => section.items.map((i) => i.id)
+
+describe('buildNavSections', () => {
+  it('orders sections and items for administrators', () => {
+    const sections = buildNavSections(t, { isAdmin: true })
+    expect(sections.map((s) => s.id)).toEqual(['library', 'organize', 'automate', 'admin'])
+    const by = Object.fromEntries(sections.map((s) => [s.id, ids(s)]))
+    expect(by.library).toEqual(['documents', 'duplicates', 'trash'])
+    expect(by.organize).toEqual(['tags', 'entities', 'correspondents', 'kinds', 'fields'])
+    expect(by.automate).toEqual(['sources', 'automations', 'notifications', 'api-tokens'])
+    expect(by.admin).toEqual(['users', 'ai', 'jobs', 'system', 'data'])
+  })
+
+  it('routes the new pages', () => {
+    const items = buildNavSections(t, { isAdmin: true }).flatMap((s) => s.items)
+    expect(items.find((i) => i.id === 'ai')?.to).toBe('/admin/ai')
+    expect(items.find((i) => i.id === 'api-tokens')?.to).toBe('/api-tokens')
+  })
+
+  it('hides the admin section from other users', () => {
+    const sections = buildNavSections(t, { isAdmin: false })
+    expect(sections.map((s) => s.id)).toEqual(['library', 'organize', 'automate'])
+  })
+
+  it('keeps notifications from lighting up automations', () => {
+    const sections = buildNavSections(t, { isAdmin: false, path: '/automations/destinations', routeName: 'destinations' })
+    expect(sections[2]!.items.find((i) => i.id === 'automations')?.active).toBe(false)
   })
 })

@@ -74,7 +74,9 @@
     "notifications": "Notifications",
     "importExport": "Import & export",
     "toggleSection": "Show or hide {name}",
-    "entities": "Entities"
+    "entities": "Entities",
+    "apiTokens": "API tokens",
+    "ai": "AI"
   },
   "filters": {
     "title": "Filters",
@@ -1393,6 +1395,20 @@
       "correspondent": "Sender",
       "documentType": "Kind",
       "tags": "Tags"
-    }
+    },
+    "pageTitle": "AI",
+    "pageSubtitle": "Choose the models Crate uses and how it matches documents."
+  },
+  "tokens": {
+    "title": "API tokens",
+    "subtitle": "Let scripts and AI apps use Crate on your behalf.",
+    "createTitle": "Tokens",
+    "mcpTitle": "Connect an AI app (MCP)",
+    "mcpBody": "Crate speaks the Model Context Protocol, so Claude, Cursor and other AI apps can search and read your archive.",
+    "mcpUrl": "MCP server URL",
+    "mcpStep1": "Create a token above. Read lets the app search and read; Read and write also lets it update metadata and upload.",
+    "mcpStep2": "In your AI app, add a remote (streamable HTTP) MCP server with the URL above.",
+    "mcpStep3": "Send the token as an Authorization header, for example:",
+    "mcpScopeNote": "Older tokens are read-only for MCP until you create one with write access. Documents excluded from AI stay hidden."
   }
 }
