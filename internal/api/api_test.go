@@ -344,13 +344,32 @@ func apiSmoke(t *testing.T, e *testEnv) {
 		Token string `json:"token"`
 		ID    string `json:"id"`
 	}
-	e.do("POST", "/auth/tokens", map[string]string{"name": "cli"}, 201, &tok)
+	e.do("POST", "/auth/tokens", map[string]string{"name": "cli", "scope": "write"}, 201, &tok)
 	if !strings.HasPrefix(tok.Token, "crate_") {
 		t.Fatalf("token = %q", tok.Token)
 	}
 	var finance store.Folder
 	e.do("POST", "/folders", map[string]string{"name": "Finance"}, 201, &finance, bearer(tok.Token), noCSRF)
 	e.do("GET", "/auth/me", nil, 401, nil, bearer("crate_bogus"))
+
+	// Read-scope tokens can read but not change anything.
+	var readTok struct {
+		Token string `json:"token"`
+	}
+	e.do("POST", "/auth/tokens", map[string]string{"name": "reader"}, 201, &readTok)
+	e.do("GET", "/folders", nil, 200, nil, bearer(readTok.Token), noCSRF)
+	e.do("GET", "/documents", nil, 200, nil, bearer(readTok.Token), noCSRF)
+	for _, m := range []struct{ method, path string }{
+		{"POST", "/folders"}, {"PATCH", "/folders/" + finance.ID}, {"DELETE", "/folders/" + finance.ID},
+		{"PUT", "/document-types/x/fields"}, {"POST", "/auth/tokens"},
+	} {
+		e.do(m.method, m.path, map[string]string{"name": "Nope"}, 403, &er, bearer(readTok.Token), noCSRF)
+		if er.Error.Code != "insufficient_scope" {
+			t.Fatalf("%s %s: code = %s", m.method, m.path, er.Error.Code)
+		}
+	}
+	// Cookie sessions are unaffected.
+	e.do("PATCH", "/folders/"+finance.ID, map[string]string{"name": "Finance"}, 200, nil)
 
 	// --- taxonomy ---
 	var sub store.Folder

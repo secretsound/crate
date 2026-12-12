@@ -130,13 +130,17 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				s.writeErr(w, r, errUnauthorized)
 				return
 			}
-			u, err := s.store.TokenUser(ctx, auth.HashToken(strings.TrimSpace(token)))
+			u, scope, err := s.store.AuthenticateToken(ctx, auth.HashToken(strings.TrimSpace(token)))
 			if err != nil {
 				if !errors.Is(err, store.ErrNotFound) {
 					s.writeErr(w, r, err)
 					return
 				}
 				writeError(w, http.StatusUnauthorized, "invalid_token", "invalid or expired API token")
+				return
+			}
+			if scope != "write" && !isSafeMethod(r.Method) && !readScopeAllowed(r) {
+				writeError(w, http.StatusForbidden, "insufficient_scope", "this API token is read-only; create a write token to make changes")
 				return
 			}
 			user, kind = u, authBearer
@@ -172,6 +176,11 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		ctx = context.WithValue(ctx, authKindKey, kind)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// readScopeAllowed lists mutating endpoints a read-only token may call.
+func readScopeAllowed(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/api/v1/auth/logout")
 }
 
 func isSafeMethod(m string) bool {
