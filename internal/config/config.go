@@ -47,8 +47,76 @@ type Config struct {
 	// SessionTTL is how long an idle login session stays valid.
 	SessionTTL time.Duration `yaml:"sessionTtl"`
 
+	// OIDC configures single sign-on from crate.yaml or CRATE_OIDC_* variables.
+	// Whatever is set here overrides (and locks in the UI) the same field in
+	// Admin > Single sign-on.
+	OIDC OIDC `yaml:"oidc"`
+	// ForcePasswordLogin keeps password sign-in available even when SSO is
+	// configured to replace it (CRATE_FORCE_PASSWORD_LOGIN). It is the
+	// break-glass for a broken identity provider.
+	ForcePasswordLogin bool `yaml:"forcePasswordLogin"`
+
 	// ConfigFile is the path the config was loaded from (informational).
 	ConfigFile string `yaml:"-"`
+}
+
+// StringList is a YAML list or a comma/space separated string.
+type StringList []string
+
+// UnmarshalYAML accepts both forms.
+func (l *StringList) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		*l = SplitList(n.Value)
+	case yaml.SequenceNode:
+		var v []string
+		if err := n.Decode(&v); err != nil {
+			return err
+		}
+		*l = StringList(v)
+	default:
+		return fmt.Errorf("line %d: expected a list or a string", n.Line)
+	}
+	return nil
+}
+
+// SplitList splits on commas, semicolons and whitespace.
+func SplitList(s string) []string {
+	var out []string
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' || r == '\t' }) {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// OIDC is the settings-as-code layer for single sign-on. Empty strings and
+// nil pointers mean "not set here" (the database setting applies).
+type OIDC struct {
+	Enabled         *bool      `yaml:"enabled"`
+	Name            string     `yaml:"name"`
+	Issuer          string     `yaml:"issuer"`
+	ClientID        string     `yaml:"clientId"`
+	ClientSecret    string     `yaml:"clientSecret"`
+	Scopes          StringList `yaml:"scopes"`
+	PublicURL       string     `yaml:"publicUrl"`
+	CAFile          string     `yaml:"caFile"`
+	UsernameClaim   string     `yaml:"usernameClaim"`
+	EmailClaim      string     `yaml:"emailClaim"`
+	NameClaim       string     `yaml:"nameClaim"`
+	GroupsClaim     string     `yaml:"groupsClaim"`
+	AutoProvision   *bool      `yaml:"autoProvision"`
+	DefaultRole     string     `yaml:"defaultRole"`
+	AdminGroup      string     `yaml:"adminGroup"`
+	AdultGroup      string     `yaml:"adultGroup"`
+	TeenGroup       string     `yaml:"teenGroup"`
+	GuestGroup      string     `yaml:"guestGroup"`
+	SyncRoles       *bool      `yaml:"syncRoles"`
+	RequiredGroup   string     `yaml:"requiredGroup"`
+	AllowedDomains  StringList `yaml:"allowedDomains"`
+	LinkByEmail     *bool      `yaml:"linkByEmail"`
+	DisablePassword *bool      `yaml:"disablePassword"`
 }
 
 // Default returns the built-in defaults. DataDir is resolved by Load.
@@ -187,6 +255,47 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 	str("CRATE_OCR_LANGUAGES", &cfg.OCRLanguages)
 	integer("CRATE_MAX_UPLOAD_MB", &cfg.MaxUploadMB)
 	duration("CRATE_SESSION_TTL", &cfg.SessionTTL)
+	boolean("CRATE_FORCE_PASSWORD_LOGIN", &cfg.ForcePasswordLogin)
+
+	o := &cfg.OIDC
+	optBool := func(key string, dst **bool) {
+		if v := getenv(key); v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", key, err))
+				return
+			}
+			*dst = &b
+		}
+	}
+	list := func(key string, dst *StringList) {
+		if v := getenv(key); v != "" {
+			*dst = SplitList(v)
+		}
+	}
+	optBool("CRATE_OIDC_ENABLED", &o.Enabled)
+	str("CRATE_OIDC_NAME", &o.Name)
+	str("CRATE_OIDC_ISSUER", &o.Issuer)
+	str("CRATE_OIDC_CLIENT_ID", &o.ClientID)
+	str("CRATE_OIDC_CLIENT_SECRET", &o.ClientSecret)
+	list("CRATE_OIDC_SCOPES", &o.Scopes)
+	str("CRATE_OIDC_PUBLIC_URL", &o.PublicURL)
+	str("CRATE_OIDC_CA_FILE", &o.CAFile)
+	str("CRATE_OIDC_USERNAME_CLAIM", &o.UsernameClaim)
+	str("CRATE_OIDC_EMAIL_CLAIM", &o.EmailClaim)
+	str("CRATE_OIDC_NAME_CLAIM", &o.NameClaim)
+	str("CRATE_OIDC_GROUPS_CLAIM", &o.GroupsClaim)
+	optBool("CRATE_OIDC_AUTO_PROVISION", &o.AutoProvision)
+	str("CRATE_OIDC_DEFAULT_ROLE", &o.DefaultRole)
+	str("CRATE_OIDC_ADMIN_GROUP", &o.AdminGroup)
+	str("CRATE_OIDC_ADULT_GROUP", &o.AdultGroup)
+	str("CRATE_OIDC_TEEN_GROUP", &o.TeenGroup)
+	str("CRATE_OIDC_GUEST_GROUP", &o.GuestGroup)
+	optBool("CRATE_OIDC_SYNC_ROLES", &o.SyncRoles)
+	str("CRATE_OIDC_REQUIRED_GROUP", &o.RequiredGroup)
+	list("CRATE_OIDC_ALLOWED_DOMAINS", &o.AllowedDomains)
+	optBool("CRATE_OIDC_LINK_BY_EMAIL", &o.LinkByEmail)
+	optBool("CRATE_OIDC_DISABLE_PASSWORD", &o.DisablePassword)
 	return errors.Join(errs...)
 }
 

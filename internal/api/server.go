@@ -21,6 +21,7 @@ import (
 	"github.com/crate-docs/crate/internal/jobs"
 	"github.com/crate-docs/crate/internal/notify"
 	"github.com/crate-docs/crate/internal/pipeline"
+	"github.com/crate-docs/crate/internal/sso"
 	"github.com/crate-docs/crate/internal/storage"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -59,6 +60,9 @@ type Deps struct {
 	// Reliability serves backups, integrity checks, logs, metrics and the
 	// reverse proxy handling. Nil answers 503 on those routes.
 	Reliability *Reliability
+
+	// SSO serves OpenID Connect sign-in and its settings. Nil disables it.
+	SSO *sso.Manager
 }
 
 // Server holds handler state.
@@ -83,6 +87,7 @@ type Server struct {
 	ai         *ai.Service
 	mcp        http.Handler
 	rel        *Reliability
+	sso        *sso.Manager
 }
 
 func New(d Deps) *Server {
@@ -107,6 +112,7 @@ func New(d Deps) *Server {
 		ai:         d.AI,
 		mcp:        d.MCP,
 		rel:        d.Reliability,
+		sso:        d.SSO,
 	}
 }
 
@@ -167,6 +173,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 		s.mountPublicShares(r)
 		s.mountPublicGuests(r)
 		s.mountPublicPasskeys(r)
+		s.mountPublicSSO(r)
 	})
 
 	// Authenticated endpoints.
@@ -226,6 +233,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 		s.captureRoutes(r)
 		s.smartRoutes(r)
 		s.accessRoutes(r)
+		s.ssoRoutes(r)
 
 		r.Group(func(r chi.Router) {
 			r.Use(requireAdmin)
@@ -242,6 +250,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 			r.Patch("/users/{id}", s.handle(s.patchUser))
 			r.Post("/users/{id}/password", s.handle(s.resetUserPassword))
 			s.reliabilityAdminRoutes(r)
+			s.ssoAdminRoutes(r)
 		})
 	})
 }

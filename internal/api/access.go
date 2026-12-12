@@ -43,6 +43,7 @@ func (s *Server) withViewer(ctx context.Context, r *http.Request, u *store.User,
 	}
 	if sess != nil {
 		ctx = context.WithValue(ctx, sessionKey, sess.ID)
+		ctx = context.WithValue(ctx, sessionMethodKey, sess.Method)
 		if sess.ReauthAt != nil && time.Since(*sess.ReauthAt) < reauthWindow {
 			v.Fresh = true
 		}

@@ -23,7 +23,9 @@ import (
 	"github.com/crate-docs/crate/internal/jobs"
 	"github.com/crate-docs/crate/internal/obs"
 	"github.com/crate-docs/crate/internal/pipeline"
+	"github.com/crate-docs/crate/internal/secrets"
 	"github.com/crate-docs/crate/internal/smart"
+	"github.com/crate-docs/crate/internal/sso"
 	"github.com/crate-docs/crate/internal/storage"
 	"github.com/crate-docs/crate/internal/store"
 	"github.com/crate-docs/crate/web"
@@ -120,7 +122,13 @@ func serveCmd() error {
 		return err
 	}
 
+	ssoBox, err := secrets.Load(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+
 	srv := api.New(api.Deps{
+		SSO:    sso.New(st, ssoBox, cfg),
 		Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing,
 		Tools: tools, Log: log, Version: fullVersion(), Web: web.Dist(),
 		Automation: auto.engine, Notify: auto.notify, FileOps: ops, Sources: sources.api,

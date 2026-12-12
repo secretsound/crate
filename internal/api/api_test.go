@@ -29,6 +29,8 @@ import (
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/jobs"
 	"github.com/crate-docs/crate/internal/pipeline"
+	"github.com/crate-docs/crate/internal/secrets"
+	"github.com/crate-docs/crate/internal/sso"
 	"github.com/crate-docs/crate/internal/storage"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -124,6 +126,13 @@ func pgSchemaURL(t *testing.T, base string) string {
 
 func newTestEnv(t *testing.T, kind string) *testEnv {
 	t.Helper()
+	return newTestEnvCfg(t, kind, nil)
+}
+
+// newTestEnvCfg is newTestEnv with a hook that adjusts the configuration
+// (BasePath, OIDC settings-as-code, ...) before the server is built.
+func newTestEnvCfg(t *testing.T, kind string, mod func(*config.Config)) *testEnv {
+	t.Helper()
 	dataDir := t.TempDir()
 	st := openStore(t, kind)
 	files, err := storage.NewLocal(dataDir)
@@ -136,6 +145,13 @@ func newTestEnv(t *testing.T, kind string) *testEnv {
 	}
 	cfg := config.Default()
 	cfg.DataDir = dataDir
+	if mod != nil {
+		mod(&cfg)
+	}
+	box, err := secrets.New(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	broker := events.NewBroker()
 	tools := pipeline.DetectTools()
 	tools.OCRmyPDF = "" // keep tests fast and deterministic
@@ -150,7 +166,7 @@ func newTestEnv(t *testing.T, kind string) *testEnv {
 		"assets/app-1.js":      {Data: []byte("console.log(1)")},
 		"manifest.webmanifest": {Data: []byte("{}")},
 	}
-	s := New(Deps{Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing, Tools: tools, Log: log, Version: "test", Web: web})
+	s := New(Deps{Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing, Tools: tools, Log: log, Version: "test", Web: web, SSO: sso.New(st, box, cfg)})
 	s.heartbeat = 50 * time.Millisecond
 
 	ctx, cancel := context.WithCancel(context.Background())

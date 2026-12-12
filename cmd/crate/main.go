@@ -39,6 +39,8 @@ Usage:
   crate backup --out FILE  Write an encrypted backup (passphrase from --passphrase,
                            CRATE_BACKUP_PASSPHRASE or a prompt)
   crate restore --in FILE  Restore a backup into an empty data dir (--force replaces data)
+  crate auth enable-password --user NAME
+                           Break-glass: turn password sign-in back on (SSO lock-out)
   crate healthcheck        Exit 0 if the local server is healthy (for Docker)
   crate version            Print the version
 
@@ -67,6 +69,8 @@ func run(args []string) error {
 		return backupCmd(args)
 	case "restore":
 		return restoreCmd(args)
+	case "auth":
+		return authCmd(args)
 	case "healthcheck":
 		return healthcheckCmd()
 	case "version", "--version", "-v":

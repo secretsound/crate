@@ -194,16 +194,13 @@ func (s *Store) DeleteUserSessions(ctx context.Context, userID string) error {
 // --- sessions ---
 
 func (s *Store) CreateSession(ctx context.Context, idHash, userID string, ttl time.Duration, userAgent, ip string) error {
-	t := now()
-	_, err := s.r.exec(ctx, `INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, user_agent, ip)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, idHash, userID, s.ts(t), s.ts(t.Add(ttl)), s.ts(t), truncate(userAgent, 512), ip)
-	return mapErr(err)
+	return s.CreateSessionMethod(ctx, idHash, userID, ttl, userAgent, ip, "password")
 }
 
 // SessionUser resolves a non-expired session to its user.
 func (s *Store) SessionUser(ctx context.Context, idHash string) (*User, *Session, error) {
 	row := s.r.queryRow(ctx, `SELECT `+userColsU+`,
-			s.created_at, s.expires_at, s.last_seen_at, s.reauth_at
+			s.created_at, s.expires_at, s.last_seen_at, s.reauth_at, s.method
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.id = ? AND s.expires_at > ?`, idHash, s.ts(now()))
 	var (
@@ -211,15 +208,15 @@ func (s *Store) SessionUser(ctx context.Context, idHash string) (*User, *Session
 		uct            nullTime
 		sct, sexp, sls nullTime
 		sra            nullTime
-		fr             string
+		fr, method     string
 	)
 	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &uct, &fr, &u.ActiveSpaceID,
-		&sct, &sexp, &sls, &sra); err != nil {
+		&sct, &sexp, &sls, &sra, &method); err != nil {
 		return nil, nil, mapErr(err)
 	}
 	u.CreatedAt = uct.Time
 	u.setFamilyRole(fr)
-	return &u, &Session{ID: idHash, UserID: u.ID, CreatedAt: sct.Time, ExpiresAt: sexp.Time, LastSeenAt: sls.Time, ReauthAt: sra.ptr()}, nil
+	return &u, &Session{ID: idHash, UserID: u.ID, CreatedAt: sct.Time, ExpiresAt: sexp.Time, LastSeenAt: sls.Time, ReauthAt: sra.ptr(), Method: method}, nil
 }
 
 // TouchSession extends a session's expiry (sliding expiration).

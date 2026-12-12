@@ -287,7 +287,7 @@ func (s *Server) guestLogin(w http.ResponseWriter, r *http.Request) error {
 		ttl = left
 	}
 	token, hash := auth.NewSessionToken()
-	if err := s.store.CreateSession(r.Context(), hash, u.ID, ttl, r.UserAgent(), clientIP(r)); err != nil {
+	if err := s.store.CreateSessionMethod(r.Context(), hash, u.ID, ttl, r.UserAgent(), clientIP(r), "guest"); err != nil {
 		return err
 	}
 	s.setSessionCookie(w, r, token)

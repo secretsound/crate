@@ -366,7 +366,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) erro
 	raw, _ := json.Marshal(cred)
 	_ = s.store.UpdatePasskey(r.Context(), credID(cred), string(raw))
 	token, hash := auth.NewSessionToken()
-	if err := s.store.CreateSession(r.Context(), hash, found.ID, s.cfg.SessionTTL, r.UserAgent(), clientIP(r)); err != nil {
+	if err := s.store.CreateSessionMethod(r.Context(), hash, found.ID, s.cfg.SessionTTL, r.UserAgent(), clientIP(r), "passkey"); err != nil {
 		return err
 	}
 	_ = s.store.SetSessionReauth(r.Context(), hash) // a passkey is a fresh strong confirmation

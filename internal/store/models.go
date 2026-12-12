@@ -42,6 +42,8 @@ type Session struct {
 	LastSeenAt time.Time
 	// ReauthAt is when the session last re-entered a password or used a passkey.
 	ReauthAt *time.Time
+	// Method is how the session was created: password, passkey, sso or guest.
+	Method string
 }
 
 type APIToken struct {

@@ -24,6 +24,7 @@ const (
 	userKey ctxKey = iota
 	authKindKey
 	sessionKey
+	sessionMethodKey
 )
 
 type authKind int

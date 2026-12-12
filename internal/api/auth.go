@@ -116,6 +116,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &c); err != nil {
 		return err
 	}
+	if s.passwordLoginDisabled(r.Context()) {
+		return &apiError{http.StatusForbidden, "password_disabled", "password sign-in is turned off; use single sign-on or a passkey"}
+	}
 	key := clientIP(r) + "|" + strings.ToLower(strings.TrimSpace(c.Username))
 	if s.limiter.blocked(key) {
 		return &apiError{http.StatusTooManyRequests, "rate_limited", "too many failed attempts; try again later"}
@@ -146,12 +149,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
+	endURL := ""
 	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
-		if err := s.store.DeleteSession(r.Context(), auth.HashToken(c.Value)); err != nil {
+		hash := auth.HashToken(c.Value)
+		if _, sess, err := s.store.SessionUser(r.Context(), hash); err == nil && sess.Method == "sso" {
+			endURL = s.ssoEndSessionURL(r)
+		}
+		if err := s.store.DeleteSession(r.Context(), hash); err != nil {
 			return err
 		}
 	}
 	s.clearSessionCookie(w, r)
+	if endURL != "" {
+		// Optional RP-initiated logout: the browser continues at the provider.
+		writeJSON(w, http.StatusOK, map[string]string{"endSessionUrl": endURL})
+		return nil
+	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

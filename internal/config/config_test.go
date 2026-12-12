@@ -70,3 +70,37 @@ func TestLoad(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadOIDC(t *testing.T) {
+	dir := t.TempDir()
+	yamlPath := filepath.Join(t.TempDir(), "crate.yaml")
+	yaml := "oidc:\n  issuer: https://yaml.example.com\n  name: From YAML\n  scopes: [openid, email]\n  adminGroup: yaml-admins\n"
+	if err := os.WriteFile(yamlPath, []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{
+		"CRATE_CONFIG": yamlPath, "CRATE_DATA_DIR": dir,
+		"CRATE_OIDC_ISSUER": "https://env.example.com", "CRATE_OIDC_CLIENT_ID": "crate", "CRATE_OIDC_CLIENT_SECRET": "s",
+		"CRATE_OIDC_AUTO_PROVISION": "false", "CRATE_OIDC_ALLOWED_DOMAINS": "a.org, b.org", "CRATE_FORCE_PASSWORD_LOGIN": "true",
+	} {
+		t.Setenv(k, v)
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := c.OIDC
+	if o.Issuer != "https://env.example.com" || o.Name != "From YAML" || o.ClientID != "crate" || o.ClientSecret != "s" {
+		t.Fatalf("%+v", o)
+	}
+	if o.AutoProvision == nil || *o.AutoProvision || o.Enabled != nil || len(o.Scopes) != 2 || o.AdminGroup != "yaml-admins" {
+		t.Fatalf("%+v", o)
+	}
+	if len(o.AllowedDomains) != 2 || o.AllowedDomains[1] != "b.org" || !c.ForcePasswordLogin {
+		t.Fatalf("%+v", c)
+	}
+	t.Setenv("CRATE_OIDC_AUTO_PROVISION", "maybe")
+	if _, err := Load(); err == nil {
+		t.Fatal("an invalid boolean must be reported")
+	}
+}
