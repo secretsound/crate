@@ -11,6 +11,7 @@
 /* -------------------------------------------------------------------------- */
 
 :root {
+  color-scheme: light;
   --radius: 0.5rem;
 
   /* Neutral (zinc) surfaces */
@@ -59,6 +60,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.155 0.004 286);
   --surface: oklch(0.13 0.004 286);
   --surface-raised: oklch(0.19 0.005 286);

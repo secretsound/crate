@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, VisuallyHidden } from 'reka-ui'
+import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, VisuallyHidden } from 'reka-ui'
 import {
   ArrowRight,
   FileText,
@@ -214,7 +214,10 @@ function run(item: PaletteItem) {
         class="fixed top-[10vh] left-1/2 z-50 flex max-h-[min(32rem,80vh)] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lg outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 duration-150"
         @open-auto-focus.prevent
       >
-        <VisuallyHidden><DialogTitle>{{ t('palette.label') }}</DialogTitle></VisuallyHidden>
+        <VisuallyHidden>
+          <DialogTitle>{{ t('palette.label') }}</DialogTitle>
+          <DialogDescription>{{ t('palette.description') }}</DialogDescription>
+        </VisuallyHidden>
         <div class="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
           <Search class="size-4 shrink-0 text-muted-foreground" />
           <input

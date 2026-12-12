@@ -362,7 +362,8 @@
     "searchFor": "Search for “{query}”",
     "navigate": "to navigate",
     "select": "to select",
-    "dismiss": "to close"
+    "dismiss": "to close",
+    "description": "Search documents, jump to a page or run an action."
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",

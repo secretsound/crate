@@ -48,14 +48,13 @@ const extraTags = computed(() => Math.max(0, (props.lookups?.tags?.length ?? 0) 
               ? 'border-primary bg-primary text-primary-foreground opacity-100'
               : 'border-border-strong bg-background/90 text-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
             selectionMode && 'opacity-100',
-            'pointer-coarse:opacity-100',
           )
         "
         @click.stop.prevent="emit('toggle', $event)"
       >
         <Check class="size-3.5" stroke-width="3" />
       </button>
-      <div v-if="doc.status !== 'ready'" class="absolute top-2 right-2"><StatusBadge :status="doc.status" /></div>
+      <div v-if="doc.status !== 'ready'" class="absolute top-2 right-2 rounded-md bg-background shadow-xs"><StatusBadge :status="doc.status" /></div>
     </div>
     <div :class="cn('flex min-w-0 flex-col gap-1', compact ? 'p-2' : 'p-2.5')">
       <div class="truncate text-[13px] font-medium leading-snug" :title="doc.title">{{ doc.title || doc.originalFilename }}</div>

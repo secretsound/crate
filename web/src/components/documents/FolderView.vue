@@ -24,6 +24,8 @@ import { formatBytes, formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { notify } from '@/lib/notify'
 
+defineOptions({ inheritAttrs: false })
+
 const props = defineProps<{
   folders: Folder[]
   docs: Document[]
@@ -82,7 +84,7 @@ async function submitRename(name: string) {
 
 const menuItems = computed<MenuAction[]>(() => {
   const tg = target.value
-  if (tg.kind === 'docs') return actionsFor(tg.ids, { onDone: () => props.selection.clear() })
+  if (tg.kind === 'docs') return actionsFor(tg.ids, { onDone: () => props.selection.clear(), selection: props.selection })
   if (tg.kind === 'folder') {
     const f = tg.folder
     return [
@@ -118,7 +120,7 @@ function onDragStart(doc: Document, e: DragEvent) {
 
 <template>
   <ContextMenu :items="menuItems">
-    <div class="min-h-full px-4 pt-1 pb-24 md:px-6" @contextmenu.capture="resetTarget">
+    <div v-bind="$attrs" class="min-h-full px-4 pt-1 pb-24 md:px-6" @contextmenu.capture="resetTarget">
       <template v-if="loading">
         <div class="mb-6 grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
           <Skeleton v-for="i in 4" :key="i" class="h-14 rounded-lg" />

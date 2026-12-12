@@ -3,6 +3,7 @@ import {
   ExternalLink,
   FolderInput,
   Shapes,
+  SquareCheck,
   SquareArrowOutUpRight,
   Tag,
   TagsIcon,
@@ -14,6 +15,7 @@ import { useRouter } from 'vue-router'
 import * as api from '@/api'
 import type { ID } from '@/api'
 import type { MenuAction } from '@/components/ui/actions'
+import type { Selection } from './useSelection'
 import { useBulk } from '@/stores/bulk'
 import { trashDocuments } from './useDocumentActions'
 
@@ -23,7 +25,7 @@ export function useDocumentMenu() {
   const router = useRouter()
   const bulk = useBulk()
 
-  function actionsFor(ids: ID[], opts: { onDone?: () => void; includeOpen?: boolean } = {}): MenuAction[] {
+  function actionsFor(ids: ID[], opts: { onDone?: () => void; includeOpen?: boolean; selection?: Selection } = {}): MenuAction[] {
     const single = ids.length === 1 ? ids[0]! : null
     const done = opts.onDone
     const out: MenuAction[] = []
@@ -43,6 +45,10 @@ export function useDocumentMenu() {
           onSelect: () => window.open(api.documents.downloadUrl(single, true), '_blank'),
         },
       )
+    }
+    const selection = opts.selection
+    if (single && selection && !selection.isSelected(single)) {
+      out.push({ id: 'select', label: t('actions.select'), icon: SquareCheck, onSelect: () => selection.toggle(single) })
     }
     out.push(
       { id: 'move', label: t('actions.moveTo'), icon: FolderInput, separatorBefore: true, onSelect: () => bulk.open('move', ids, done) },

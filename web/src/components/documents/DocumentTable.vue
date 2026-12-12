@@ -122,7 +122,7 @@ function onRowClick(doc: Document, e: MouseEvent) {
 }
 
 const menuIds = ref<ID[]>([])
-const menuItems = computed(() => (menuIds.value.length ? actionsFor(menuIds.value, { onDone: () => props.selection.clear() }) : []))
+const menuItems = computed(() => (menuIds.value.length ? actionsFor(menuIds.value, { onDone: () => props.selection.clear(), selection: props.selection }) : []))
 
 function onContext(doc: Document) {
   props.selection.focusFor(doc.id)

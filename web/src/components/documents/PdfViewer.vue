@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
         <Button variant="ghost" size="icon-sm" :aria-label="t('document.fitWidth')" @click="zoom = 1"><Maximize2 /></Button>
       </Tip>
       <div class="mx-1 h-4 w-px bg-border" />
-      <span class="px-1.5 text-xs text-muted-foreground tabular">{{ t('document.pageOf', { page: currentPage, total: pageSizes.length }) }}</span>
+      <span class="px-1.5 text-xs whitespace-nowrap text-muted-foreground tabular">{{ t('document.pageOf', { page: currentPage, total: pageSizes.length }) }}</span>
     </div>
   </div>
 </template>

@@ -45,7 +45,7 @@ function cancel() {
   <h1 v-else class="min-w-0">
     <button
       type="button"
-      class="group -mx-2 flex h-9 max-w-full items-center gap-2 rounded-md px-2 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+      class="group -mx-2 flex h-9 max-w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
       :title="t('document.editTitle')"
       @click="start"
     >

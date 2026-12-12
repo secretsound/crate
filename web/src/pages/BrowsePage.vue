@@ -38,7 +38,8 @@ const folders = useFolders()
 const lookups = useLookups()
 
 const location = computed(() => route.meta.location ?? 'all')
-const folderId = computed(() => (typeof route.params.folderId === 'string' ? route.params.folderId : undefined))
+// vue-router reports an absent optional param as ''
+const folderId = computed(() => (typeof route.params.folderId === 'string' && route.params.folderId ? route.params.folderId : undefined))
 const locationKey = computed(() => (location.value === 'folder' ? 'folders' : location.value))
 const allowFolders = computed(() => location.value === 'folder')
 
@@ -182,7 +183,7 @@ const fillHeight = computed(() => (view.value === 'list' || view.value === 'gall
     <header class="shrink-0 px-4 pt-5 pb-3 md:px-6 md:pt-6">
       <Breadcrumbs v-if="location === 'folder' && chain.length" :chain="chain.slice(0, -1)" class="mb-1" />
       <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 max-sm:basis-full">
           <h1 class="truncate text-xl font-semibold tracking-tight">{{ title }}</h1>
           <p v-if="location === 'inbox'" class="mt-0.5 text-sm text-muted-foreground">{{ t('browse.inboxSubtitle') }}</p>
           <p v-else-if="!loading && total" class="mt-0.5 text-sm text-muted-foreground tabular">

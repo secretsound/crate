@@ -57,7 +57,7 @@ const contentClass = computed(() =>
       <DialogOverlay
         class="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 duration-150"
       />
-      <DialogContent :class="cn(contentClass, props.class)" @open-auto-focus="emit('openAutoFocus', $event)">
+      <DialogContent :class="cn(contentClass, props.class)" v-bind="description ? {} : { 'aria-describedby': undefined }" @open-auto-focus="emit('openAutoFocus', $event)">
         <div v-if="isMobile" class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-border-strong" aria-hidden="true" />
         <component :is="hideTitle ? VisuallyHidden : 'div'">
           <div class="flex items-start gap-3 px-5 pt-4 pb-1 sm:pt-5">
