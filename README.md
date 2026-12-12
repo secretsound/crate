@@ -159,7 +159,14 @@ Every document records how it arrived: `upload`, `consume`, `email`, `cloud`, `w
 
 ## AI and MCP
 
-AI is off until an administrator turns it on under Settings → AI. Ollama, any OpenAI-compatible endpoint, and Anthropic can suggest metadata and answer questions. Secrets are encrypted at rest. Local-only mode refuses cloud providers. A document can be excluded from suggestions, embeddings, and chat.
+AI is off until an administrator turns it on under Admin → AI. Secrets are encrypted at rest. Local-only mode refuses cloud providers. A document can be excluded from suggestions, embeddings, and chat.
+
+Two models are configured separately, each with its own provider (Ollama or an OpenAI-compatible endpoint; Anthropic for the assistant only), base URL, API key and model:
+
+- **Matching model** (embeddings): small and fast, ideally local. Used for semantic search, the similarity graph, and automatic matching.
+- **Assistant model** (chat): used for Ask, metadata extraction, and as the fallback when matching is unsure.
+
+**Automatic matching.** When a document is processed, Crate scores your existing tags, entities, senders, kinds (and optionally folders) by combining the similarity of the option name to the document with a vote from the nearest already-labeled documents. A score at or above the auto-apply threshold (default 82%) is applied and logged; between the suggest threshold (default 60%) and that, it appears as a suggestion chip; below it, and if the assistant is enabled, the assistant receives an excerpt and the closest options and either picks one or proposes a new name. Proposals for new options show as **New** and are only created when you accept them. Thresholds, targets and the fallback are tunable on the AI page, which also shows recent activity, can re-run matching on existing documents, and has a dry-run box to see what a document would match.
 
 Ask the archive at `/ask`, or connect a client to `POST /mcp` (streamable HTTP) with `Authorization: Bearer crate_…`. A token’s scope is `read` or `write`. Existing tokens are read-only for MCP until you create one with write scope. Read-only tokens cannot update metadata or upload. The default SQLite build stores embeddings as blobs and ranks them in process; sqlite-vec is used when the database provides it.
 
