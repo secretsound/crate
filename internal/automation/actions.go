@@ -393,7 +393,7 @@ func (notifyAction) Run(ctx context.Context, rc *RunContext, raw json.RawMessage
 	msg := notify.Message{Title: strings.TrimSpace(title), Body: strings.TrimSpace(body), Link: rc.Data.Document.Link,
 		Priority: p.Priority, Event: rc.Trigger, Data: rc.Data}
 	ref := notify.Ref{RuleID: rc.Rule.ID, DocumentID: rc.Data.Document.ID}
-	if rc.Trigger == TriggerProcessingFailed || rc.Trigger == TriggerBackupFailed || rc.Trigger == TriggerStorageLow {
+	if rc.Trigger == TriggerProcessingFailed || rc.Trigger == TriggerBackupFailed || rc.Trigger == TriggerStorageLow || rc.Trigger == TriggerIntegrityFailed {
 		ref.Level = "warning"
 	}
 

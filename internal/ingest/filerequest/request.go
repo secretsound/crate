@@ -373,11 +373,18 @@ func (s *Service) Accept(ctx context.Context, token string, in UploadInput) (*st
 		sp.Cleanup()
 		return nil, ErrTooLarge
 	}
-	doc, err := s.ing.Ingest(ctx, sp, ingest.Options{
+	opts := ingest.Options{
 		Source: SourceType, SourceDetail: req.Title, FolderID: req.FolderID,
 		TagIDs: append([]string(nil), req.TagIDs...), OwnerID: req.OwnerID,
 		Notes: strings.TrimSpace(in.Note),
-	})
+	}
+	if owner, space := s.ing.Store().SourceAccess(ctx, "file_requests", req.ID); space != nil {
+		opts.SpaceID = space
+		if owner != nil {
+			opts.OwnerID = owner
+		}
+	}
+	doc, err := s.ing.Ingest(ctx, sp, opts)
 	if err != nil {
 		return nil, err
 	}

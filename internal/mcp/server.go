@@ -15,6 +15,7 @@ import (
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/ai"
 	"github.com/crate-docs/crate/internal/auth"
 	"github.com/crate-docs/crate/internal/ingest"
@@ -47,7 +48,34 @@ func Handler(d Deps) http.Handler {
 	return mcpauth.RequireBearerToken(d.verify, &mcpauth.RequireBearerTokenOptions{
 		Scopes:                 []string{"read"},
 		AllowMissingExpiration: true,
-	})(stream)
+	})(d.withViewer(stream))
+}
+
+// withViewer scopes every tool call to what the token's user may see.
+// MCP clients are AI clients, so sensitive and secret documents stay hidden
+// from them whatever the user's role (see access.Viewer.HideSensitive).
+func (d Deps) withViewer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		info := mcpauth.TokenInfoFromContext(r.Context())
+		if info == nil || d.Store == nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		u, err := d.Store.GetUser(r.Context(), info.UserID)
+		if err != nil || u.Disabled || u.FamilyRole == access.RoleGuest {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		v, err := d.Store.LoadViewer(r.Context(), u)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		v.HideSensitive, v.Source = true, "mcp"
+		ctx := access.WithViewer(r.Context(), v)
+		ctx = access.WithClient(ctx, access.Client{IP: r.RemoteAddr, UserAgent: r.UserAgent()})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func (d Deps) verify(ctx context.Context, token string, _ *http.Request) (*mcpauth.TokenInfo, error) {

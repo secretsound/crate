@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/search"
 )
 
@@ -194,9 +195,10 @@ func (s *Store) ReplaceChunks(ctx context.Context, docID string, rows []ChunkRow
 // AllChunks returns embeddings of live documents that are not excluded from AI.
 // The default SQLite build ranks these in process because sqlite-vec is absent.
 func (s *Store) AllChunks(ctx context.Context) ([]ChunkRow, error) {
+	vis := access.FromContext(ctx).DocSearch("d")
 	rows, err := s.r.query(ctx, `SELECT c.id, c.document_id, c.page_number, c.chunk_index, c.content, c.embedding, c.dims, c.model
 		FROM document_chunks c JOIN documents d ON d.id = c.document_id
-		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE`)
+		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND `+vis.SQL, vis.Args...)
 	if err != nil {
 		return nil, err
 	}
@@ -257,11 +259,12 @@ func (e errString) Error() string { return string(e) }
 
 func (s *Store) searchSQLiteVec(ctx context.Context, query []byte, dims, limit int) ([]ChunkHit, error) {
 	// vec_distance_cosine is cosine distance (1 - similarity) over float32 blobs.
+	vis := access.FromContext(ctx).DocSearch("d")
 	rows, err := s.r.query(ctx, `SELECT c.id, c.document_id, c.page_number, c.content,
 		1 - vec_distance_cosine(c.embedding, ?) AS score
 		FROM document_chunks c JOIN documents d ON d.id = c.document_id
-		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND c.dims = ?
-		ORDER BY score DESC LIMIT ?`, query, dims, limit)
+		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND `+vis.SQL+` AND c.dims = ?
+		ORDER BY score DESC LIMIT ?`, append(append([]any{query}, vis.Args...), dims, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -269,12 +272,13 @@ func (s *Store) searchSQLiteVec(ctx context.Context, query []byte, dims, limit i
 }
 
 func (s *Store) searchPGVector(ctx context.Context, literal string, dims, limit int) ([]ChunkHit, error) {
+	vis := access.FromContext(ctx).DocSearch("d")
 	rows, err := s.r.query(ctx, `SELECT c.id, c.document_id, c.page_number, c.content,
 		1 - (c.embedding_lit::vector <=> ?::vector) AS score
 		FROM document_chunks c JOIN documents d ON d.id = c.document_id
-		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND c.dims = ? AND c.embedding_lit <> ''
+		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND `+vis.SQL+` AND c.dims = ? AND c.embedding_lit <> ''
 		ORDER BY c.embedding_lit::vector <=> ?::vector
-		LIMIT ?`, literal, dims, literal, limit)
+		LIMIT ?`, append(append([]any{literal}, vis.Args...), dims, literal, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +361,7 @@ func (s *Store) ClearAIData(ctx context.Context, docID string) error {
 
 // ListEmbeddableDocuments returns live documents that AI may read.
 func (s *Store) ListEmbeddableDocuments(ctx context.Context) ([]string, error) {
-	rows, err := s.r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND status = 'ready'`)
+	rows, err := s.r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND sensitivity = 'normal' AND status = 'ready'`)
 	if err != nil {
 		return nil, err
 	}
@@ -446,10 +450,11 @@ func (s *Store) SimilarDocuments(ctx context.Context, docID string, limit int) (
 	if limit < 1 {
 		limit = 8
 	}
+	vis := access.FromContext(ctx).DocSearch("d")
 	rows, err := s.r.query(ctx, `SELECT d.id, d.title, d.folder_id, n.score, n.reason
 		FROM document_neighbors n JOIN documents d ON d.id = n.other_id
-		WHERE n.doc_id = ? AND d.deleted_at IS NULL
-		ORDER BY n.score DESC, d.id LIMIT ?`, docID, limit)
+		WHERE n.doc_id = ? AND d.deleted_at IS NULL AND `+vis.SQL+`
+		ORDER BY n.score DESC, d.id LIMIT ?`, append(append([]any{docID}, vis.Args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -546,7 +551,8 @@ func (s *Store) neighborhood(ctx context.Context, q GraphQuery) ([]GraphNode, er
 
 func (s *Store) nodeByID(ctx context.Context, id string) (GraphNode, error) {
 	var n GraphNode
-	err := s.r.queryRow(ctx, `SELECT id, title, folder_id FROM documents WHERE id = ? AND deleted_at IS NULL`, id).Scan(&n.ID, &n.Title, &n.FolderID)
+	vis := access.FromContext(ctx).DocSearch("d")
+	err := s.r.queryRow(ctx, `SELECT d.id, d.title, d.folder_id FROM documents d WHERE d.id = ? AND d.deleted_at IS NULL AND `+vis.SQL, append([]any{id}, vis.Args...)...).Scan(&n.ID, &n.Title, &n.FolderID)
 	return n, mapErr(err)
 }
 
@@ -566,10 +572,11 @@ func (s *Store) searchNodes(ctx context.Context, raw, folderID string, limit int
 }
 
 func (s *Store) folderNodes(ctx context.Context, folderID string, limit int) ([]GraphNode, error) {
+	vis := access.FromContext(ctx).DocSearch("d")
 	rows, err := s.r.query(ctx, `SELECT d.id, d.title, d.folder_id FROM documents d
-		WHERE d.deleted_at IS NULL AND d.folder_id IN (
+		WHERE d.deleted_at IS NULL AND `+vis.SQL+` AND d.folder_id IN (
 			SELECT c.id FROM folders c JOIN folders f ON c.id_path LIKE f.id_path || '%' WHERE f.id = ?)
-		ORDER BY d.updated_at DESC LIMIT ?`, folderID, limit)
+		ORDER BY d.updated_at DESC LIMIT ?`, append(vis.Args, folderID, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -577,7 +584,8 @@ func (s *Store) folderNodes(ctx context.Context, folderID string, limit int) ([]
 }
 
 func (s *Store) recentNodes(ctx context.Context, limit int) ([]GraphNode, error) {
-	rows, err := s.r.query(ctx, `SELECT id, title, folder_id FROM documents WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?`, limit)
+	vis := access.FromContext(ctx).DocSearch("d")
+	rows, err := s.r.query(ctx, `SELECT d.id, d.title, d.folder_id FROM documents d WHERE d.deleted_at IS NULL AND `+vis.SQL+` ORDER BY d.updated_at DESC LIMIT ?`, append(vis.Args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -786,9 +794,10 @@ type AIFingerprint struct {
 
 // ListAIFingerprints returns fingerprints of live, non-excluded documents except self.
 func (s *Store) ListAIFingerprints(ctx context.Context, exclude string) ([]AIFingerprint, error) {
+	vis := access.FromContext(ctx).DocView("d")
 	rows, err := s.r.query(ctx, `SELECT f.document_id, f.simhash, f.text_len FROM document_fingerprints f
 		JOIN documents d ON d.id = f.document_id
-		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND f.document_id <> ?`, exclude)
+		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND `+vis.SQL+` AND f.document_id <> ?`, append(vis.Args, exclude)...)
 	if err != nil {
 		return nil, err
 	}
@@ -835,12 +844,14 @@ func (s *Store) TextSamples(ctx context.Context, ids []string, max int) (map[str
 	if max < 1 {
 		max = 4000
 	}
+	vis := access.FromContext(ctx).DocView("documents")
 	args := make([]any, 0, len(ids)+1)
 	args = append(args, max)
+	args = append(args, vis.Args...)
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := s.r.query(ctx, `SELECT id, substr(content, 1, ?) FROM documents WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND id IN (`+placeholders(len(ids))+`)`, args...)
+	rows, err := s.r.query(ctx, `SELECT id, substr(content, 1, ?) FROM documents WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND sensitivity = 'normal' AND `+vis.SQL+` AND id IN (`+placeholders(len(ids))+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -863,9 +874,10 @@ func (s *Store) RecentTextSamples(ctx context.Context, exclude string, limit, ma
 	if max < 1 {
 		max = 4000
 	}
+	vis := access.FromContext(ctx).DocView("documents")
 	rows, err := s.r.query(ctx, `SELECT id, substr(content, 1, ?) FROM documents
-		WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND id <> ?
-		ORDER BY updated_at DESC LIMIT ?`, max, exclude, limit)
+		WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND sensitivity = 'normal' AND `+vis.SQL+` AND id <> ?
+		ORDER BY updated_at DESC LIMIT ?`, append(append([]any{max}, vis.Args...), exclude, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -884,7 +896,8 @@ func (s *Store) RecentTextSamples(ctx context.Context, exclude string, limit, ma
 // EntityByName finds a correspondent or document type by case-insensitive name.
 func (s *Store) EntityByName(ctx context.Context, table, name string) (*NamedEntity, error) {
 	checkEntityTable(table)
-	return scanEntity(s.r.queryRow(ctx, s.entitySelect(table)+` WHERE lower(e.name) = lower(?)`, name))
+	q, args := taxSel(ctx, s.entitySelect(table))
+	return scanEntity(s.r.queryRow(ctx, q+` WHERE lower(e.name) = lower(?)`, append(args, name)...))
 }
 
 // TagIDByName finds a tag id by case-insensitive name.
@@ -910,17 +923,18 @@ func (s *Store) ListExpiring(ctx context.Context, today, until string, limit int
 	if limit < 1 {
 		limit = 50
 	}
+	vis := access.FromContext(ctx).DocView("d")
 	rows, err := s.r.query(ctx, `SELECT d.id, d.title, f.key, f.name, fv.value_date
 		FROM document_field_values fv
 		JOIN field_definitions f ON f.id = fv.field_id
 		JOIN documents d ON d.id = fv.document_id
-		WHERE d.deleted_at IS NULL AND f.type = 'date' AND fv.value_date IS NOT NULL
+		WHERE d.deleted_at IS NULL AND `+vis.SQL+` AND f.type = 'date' AND fv.value_date IS NOT NULL
 		  AND fv.value_date >= ? AND fv.value_date <= ?
 		  AND (
 		    lower(f.key) LIKE '%expir%' OR lower(f.key) LIKE '%due%' OR lower(f.key) LIKE '%renew%' OR lower(f.key) LIKE '%valid%'
 		    OR lower(f.name) LIKE '%expir%' OR lower(f.name) LIKE '%due%' OR lower(f.name) LIKE '%renew%' OR lower(f.name) LIKE '%valid%'
 		  )
-		ORDER BY fv.value_date, d.title LIMIT ?`, today, until, limit)
+		ORDER BY fv.value_date, d.title LIMIT ?`, append(append(vis.Args, today, until), limit)...)
 	if err != nil {
 		return nil, err
 	}

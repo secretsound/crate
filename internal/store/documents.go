@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/crate-docs/crate/internal/access"
 )
 
 const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page_count, d.checksum, d.status, d.error,
@@ -14,7 +16,7 @@ const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page
 	d.original_key, d.archive_key, d.thumbnail_key, d.owner_id, d.created_at, d.updated_at, d.deleted_at,
 	d.source, d.source_detail, d.payment_info,
 	d.needs_review, d.to_correspondent_id, d.possible_duplicate_of, d.version_key, d.current_version,
-	d.exclude_from_ai`
+	d.exclude_from_ai, d.space_id, d.sensitivity`
 
 type scanner interface{ Scan(...any) error }
 
@@ -24,13 +26,15 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 		pageCount        *int64
 		ct, ut, deletedT nullTime
 		paymentInfo      *string
+		rawExclude       bool
+		sens             string
 	)
 	dest := []any{&d.ID, &d.Title, &d.OriginalFilename, &d.MimeType, &d.Size, &pageCount, &d.Checksum, &d.Status, &d.Error,
 		&d.FolderID, &d.CorrespondentID, &d.DocumentTypeID, &d.ASN, &d.DocumentDate, &d.Notes,
 		&d.OriginalKey, &d.ArchiveKey, &d.ThumbnailKey, &d.OwnerID, &ct, &ut, &deletedT,
 		&d.Source, &d.SourceDetail, &paymentInfo,
 		&d.NeedsReview, &d.ToCorrespondentID, &d.PossibleDuplicateOf, &d.VersionKey, &d.CurrentVersion,
-		&d.ExcludeFromAI}
+		&rawExclude, &d.SpaceID, &sens}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, mapErr(err)
@@ -44,6 +48,9 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 	}
 	d.CreatedAt, d.UpdatedAt, d.DeletedAt = ct.Time, ut.Time, deletedT.ptr()
 	d.HasArchive = d.ArchiveKey != nil && *d.ArchiveKey != ""
+	d.Sensitivity, _ = access.ParseSensitivity(sens)
+	// Sensitive and secret documents are excluded from AI like an explicit exclude.
+	d.ExcludeFromAI = rawExclude || d.Sensitivity.Protected()
 	d.TagIDs = []string{}
 	d.PersonIDs = []string{}
 	d.EntityIDs = d.PersonIDs
@@ -71,19 +78,26 @@ func (s *Store) CreateDocument(ctx context.Context, d *Document) error {
 		p := string(d.PaymentInfo)
 		paymentInfo = &p
 	}
+	if err := s.defaultAccess(ctx, d); err != nil {
+		return err
+	}
 	_, err := s.r.exec(ctx, `INSERT INTO documents (id, title, original_filename, mime_type, size, page_count, checksum, status, error,
 			folder_id, correspondent_id, document_type_id, asn, document_date, notes, content, original_key, archive_key, thumbnail_key,
-			owner_id, created_at, updated_at, source, source_detail, payment_info)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			owner_id, created_at, updated_at, source, source_detail, payment_info, source_url, location, paper_status, space_id, sensitivity)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		d.ID, d.Title, d.OriginalFilename, d.MimeType, d.Size, d.PageCount, d.Checksum, string(d.Status), d.Error,
 		d.FolderID, d.CorrespondentID, d.DocumentTypeID, d.ASN, d.DocumentDate, d.Notes, d.OriginalKey, d.ArchiveKey, d.ThumbnailKey,
-		d.OwnerID, s.ts(t), s.ts(t), d.Source, d.SourceDetail, paymentInfo)
+		d.OwnerID, s.ts(t), s.ts(t), d.Source, d.SourceDetail, paymentInfo, d.SourceURL, d.Location, d.PaperStatus, d.SpaceID, string(d.Sensitivity))
+	if err == nil && d.Location != "" {
+		_ = s.EnsureLocation(ctx, d.Location)
+	}
 	return mapErr(err)
 }
 
 // GetDocument returns a document (including trashed ones) with its tag IDs.
 func (s *Store) GetDocument(ctx context.Context, id string) (*Document, error) {
-	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ?`, id))
+	vis := access.FromContext(ctx).DocView("d")
+	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND `+vis.SQL, append([]any{id}, vis.Args...)...))
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +109,9 @@ func (s *Store) GetDocument(ctx context.Context, id string) (*Document, error) {
 
 // FindByChecksum returns a live (non-trashed) document with the checksum.
 func (s *Store) FindByChecksum(ctx context.Context, checksum string) (*Document, error) {
+	vis := access.FromContext(ctx).DocView("d")
 	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d
-		WHERE d.checksum = ? AND d.deleted_at IS NULL ORDER BY d.created_at LIMIT 1`, checksum))
+		WHERE d.checksum = ? AND d.deleted_at IS NULL AND `+vis.SQL+` ORDER BY d.created_at LIMIT 1`, append([]any{checksum}, vis.Args...)...))
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +124,8 @@ func (s *Store) FindByChecksum(ctx context.Context, checksum string) (*Document,
 // GetDocumentContent returns the extracted text of a document.
 func (s *Store) GetDocumentContent(ctx context.Context, id string) (string, error) {
 	var c string
-	err := s.r.queryRow(ctx, `SELECT content FROM documents WHERE id = ?`, id).Scan(&c)
+	vis := access.FromContext(ctx).DocView("d")
+	err := s.r.queryRow(ctx, `SELECT d.content FROM documents d WHERE d.id = ? AND `+vis.SQL, append([]any{id}, vis.Args...)...).Scan(&c)
 	return c, mapErr(err)
 }
 
@@ -155,6 +171,9 @@ type DocumentFilter struct {
 	CorrespondentID string
 	DocumentTypeID  string
 	Status          string
+	SpaceID         string // only documents in this space (the space switcher)
+	OwnerID         string // only documents owned by this user
+	Sensitivity     string // normal, sensitive or secret
 	DateFrom        string // YYYY-MM-DD, inclusive; document date, else upload day (UTC)
 	DateTo          string // YYYY-MM-DD, inclusive
 	Sort            string // createdAt, -createdAt, title, -title, documentDate, -documentDate, [-]field.<key>
@@ -202,6 +221,13 @@ func (w *where) add(cond string, args ...any) {
 	w.args = append(w.args, args...)
 }
 
+// addCond adds an access condition unless it is the unrestricted system one.
+func (w *where) addCond(c access.Cond) {
+	if c.SQL != access.True.SQL {
+		w.add(c.SQL, c.Args...)
+	}
+}
+
 func (w *where) sql() string {
 	if len(w.conds) == 0 {
 		return ""
@@ -227,6 +253,7 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 
 	var w where
 	w.add("d.deleted_at IS NULL")
+	w.addCond(access.FromContext(ctx).DocView("d"))
 	switch {
 	case f.FolderID != "":
 		w.add("d.folder_id = ?", f.FolderID)
@@ -247,6 +274,15 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 	}
 	if f.Status != "" {
 		w.add("d.status = ?", f.Status)
+	}
+	if f.SpaceID != "" {
+		w.add("d.space_id = ?", f.SpaceID)
+	}
+	if f.OwnerID != "" {
+		w.add("d.owner_id = ?", f.OwnerID)
+	}
+	if f.Sensitivity != "" {
+		w.add("d.sensitivity = ?", f.Sensitivity)
 	}
 	if f.DateFrom != "" {
 		w.add(s.docDateExpr()+" >= ?", f.DateFrom)
@@ -351,7 +387,8 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 
 // ListTrash returns all trashed documents, most recently deleted first.
 func (s *Store) ListTrash(ctx context.Context) ([]*Document, error) {
-	rows, err := s.r.query(ctx, `SELECT `+docCols+` FROM documents d WHERE d.deleted_at IS NOT NULL ORDER BY d.deleted_at DESC, d.id`)
+	vis := access.FromContext(ctx).DocView("d")
+	rows, err := s.r.query(ctx, `SELECT `+docCols+` FROM documents d WHERE d.deleted_at IS NOT NULL AND `+vis.SQL+` ORDER BY d.deleted_at DESC, d.id`, vis.Args...)
 	if err != nil {
 		return nil, err
 	}
@@ -387,6 +424,9 @@ type DocumentPatch struct {
 	ASN             Optional[int64]
 	Notes           Optional[string]
 	ExcludeFromAI   Optional[bool]
+	SpaceID         Optional[string]
+	Sensitivity     Optional[string]
+	OwnerID         Optional[string]
 	Org             OrgPatch
 }
 
@@ -426,8 +466,30 @@ func (s *Store) UpdateDocument(ctx context.Context, id string, p DocumentPatch) 
 			}
 			col("notes", true, notes)
 		}
+		if p.SpaceID.Set && p.SpaceID.Value != nil {
+			col("space_id", true, *p.SpaceID.Value)
+		}
+		if p.OwnerID.Set {
+			col("owner_id", true, p.OwnerID.Value)
+		}
+		if p.Sensitivity.Set {
+			lvl, ok := access.ParseSensitivity(deref(p.Sensitivity.Value))
+			if !ok {
+				return fmt.Errorf("%w: sensitivity must be normal, sensitive or secret", ErrInvalidInput)
+			}
+			col("sensitivity", true, string(lvl))
+		}
+		if p.DocumentTypeID.Set && p.DocumentTypeID.Value != nil && !p.Sensitivity.Set {
+			// A Kind with a default sensitivity raises (never lowers) the document's level.
+			if lvl := kindDefault(ctx, r, *p.DocumentTypeID.Value); lvl != access.Normal {
+				sets = append(sets, "sensitivity = CASE WHEN sensitivity = 'normal' THEN ? ELSE sensitivity END")
+				args = append(args, string(lvl))
+			}
+		}
+		edit := access.FromContext(ctx).DocEdit("documents")
 		args = append(args, id)
-		if err := affected(r.exec(ctx, `UPDATE documents SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)); err != nil {
+		args = append(args, edit.Args...)
+		if err := affected(r.exec(ctx, `UPDATE documents SET `+strings.Join(sets, ", ")+` WHERE id = ? AND `+edit.SQL, args...)); err != nil {
 			return err
 		}
 		if p.TagIDs.Set {
@@ -486,7 +548,7 @@ func reindexTitle(ctx context.Context, r runner, id string) error {
 	if _, err := r.exec(ctx, `DELETE FROM documents_fts WHERE document_id = ?`, id); err != nil {
 		return err
 	}
-	_, err := r.exec(ctx, `INSERT INTO documents_fts (document_id, title, content) VALUES (?, ?, ?)`, id, title, content)
+	_, err := r.exec(ctx, `INSERT INTO documents_fts (document_id, title, content) VALUES (?, ?, ?)`, id, title, content+indexedTranslationText(ctx, r, id))
 	return err
 }
 
@@ -499,6 +561,10 @@ type BulkAction struct {
 	EntityIDs       []string // addEntities, removeEntities, setEntities
 	CorrespondentID *string
 	DocumentTypeID  *string
+	Location        *string // setLocation ("" or nil clears)
+	PaperStatus     *string // setPaperStatus
+	Sensitivity     string  // setSensitivity
+	SpaceID         *string // setSpace
 }
 
 // BulkUpdate applies a bulk action to live documents and returns how many
@@ -512,8 +578,9 @@ func (s *Store) BulkUpdate(ctx context.Context, b BulkAction) (int, error) {
 		t := tsFor(r.d, now())
 		in := placeholders(len(b.IDs))
 		ids := toAny(b.IDs)
+		edit := access.FromContext(ctx).DocEdit("documents")
 		run := func(q string, args ...any) error {
-			res, err := r.exec(ctx, q, append(args, ids...)...)
+			res, err := r.exec(ctx, q, append(append(args, edit.Args...), ids...)...)
 			if err != nil {
 				return mapErr(err)
 			}
@@ -521,16 +588,29 @@ func (s *Store) BulkUpdate(ctx context.Context, b BulkAction) (int, error) {
 			updated = int(n)
 			return nil
 		}
-		live := ` WHERE deleted_at IS NULL AND id IN (` + in + `)`
+		live := ` WHERE deleted_at IS NULL AND ` + edit.SQL + ` AND id IN (` + in + `)`
 		switch b.Action {
 		case "delete":
 			return run(`UPDATE documents SET deleted_at = ?, updated_at = ?`+live, t, t)
 		case "move":
 			return run(`UPDATE documents SET folder_id = ?, updated_at = ?`+live, b.FolderID, t)
+		case "setSensitivity":
+			lvl, ok := access.ParseSensitivity(b.Sensitivity)
+			if !ok {
+				return fmt.Errorf("%w: sensitivity must be normal, sensitive or secret", ErrInvalidInput)
+			}
+			return run(`UPDATE documents SET sensitivity = ?, updated_at = ?`+live, string(lvl), t)
+		case "setSpace":
+			if b.SpaceID == nil || *b.SpaceID == "" {
+				return fmt.Errorf("%w: spaceId required", ErrInvalidInput)
+			}
+			return run(`UPDATE documents SET space_id = ?, updated_at = ?`+live, *b.SpaceID, t)
 		case "setCorrespondent":
 			return run(`UPDATE documents SET correspondent_id = ?, updated_at = ?`+live, b.CorrespondentID, t)
 		case "setDocumentType":
 			return run(`UPDATE documents SET document_type_id = ?, updated_at = ?`+live, b.DocumentTypeID, t)
+		case "setLocation", "setPaperStatus":
+			return bulkCapture(ctx, s, r, b, t, &updated)
 		case "addTags", "removeTags":
 			if len(b.TagIDs) == 0 {
 				return fmt.Errorf("%w: tagIds required", ErrInvalidInput)
@@ -602,7 +682,8 @@ func (s *Store) BulkUpdate(ctx context.Context, b BulkAction) (int, error) {
 }
 
 func filterLive(ctx context.Context, r runner, ids []string) ([]string, error) {
-	rows, err := r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND id IN (`+placeholders(len(ids))+`)`, toAny(ids)...)
+	edit := access.FromContext(ctx).DocEdit("documents")
+	rows, err := r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND `+edit.SQL+` AND id IN (`+placeholders(len(ids))+`)`, append(edit.Args, toAny(ids)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -621,12 +702,14 @@ func filterLive(ctx context.Context, r runner, ids []string) ([]string, error) {
 // TrashDocument soft-deletes a live document.
 func (s *Store) TrashDocument(ctx context.Context, id string) error {
 	t := s.ts(now())
-	return affected(s.r.exec(ctx, `UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, t, t, id))
+	edit := access.FromContext(ctx).DocEdit("documents")
+	return affected(s.r.exec(ctx, `UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND `+edit.SQL, append([]any{t, t, id}, edit.Args...)...))
 }
 
 // RestoreDocument brings a trashed document back.
 func (s *Store) RestoreDocument(ctx context.Context, id string) error {
-	return affected(s.r.exec(ctx, `UPDATE documents SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`, s.ts(now()), id))
+	edit := access.FromContext(ctx).DocEdit("documents")
+	return affected(s.r.exec(ctx, `UPDATE documents SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL AND `+edit.SQL, append([]any{s.ts(now()), id}, edit.Args...)...))
 }
 
 // PurgeDocument permanently deletes a trashed document row and its index
@@ -635,7 +718,8 @@ func (s *Store) PurgeDocument(ctx context.Context, id string) (*Document, error)
 	var d *Document
 	err := s.tx(ctx, func(r runner) error {
 		var err error
-		d, err = scanDocument(r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND d.deleted_at IS NOT NULL`, id))
+		edit := access.FromContext(ctx).DocEdit("d")
+		d, err = scanDocument(r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND d.deleted_at IS NOT NULL AND `+edit.SQL, append([]any{id}, edit.Args...)...))
 		if err != nil {
 			return err
 		}
@@ -713,5 +797,5 @@ func (s *Store) SaveProcessingResult(ctx context.Context, id string, res Process
 	if err != nil {
 		return err
 	}
-	return s.Search.Index(ctx, id, d.Title, res.Content)
+	return s.Search.Index(ctx, id, d.Title, res.Content+indexedTranslationText(ctx, s.r, id))
 }

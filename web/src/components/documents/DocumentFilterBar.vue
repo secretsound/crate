@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { Boxes, CalendarRange, ChevronDown, Folder, ListFilter, CircleDot, Shapes, Tag, Users, X } from '@lucide/vue'
+import { Archive, Boxes, CalendarRange, ChevronDown, Folder, ListFilter, CircleDot, MapPin, Shapes, Tag, Users, X } from '@lucide/vue'
 import { computed, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Document } from '@/api'
@@ -18,6 +18,7 @@ import { useCorrespondentOptions, useDocumentTypeOptions, useFolderOptions, useT
 import { useEntityParam, useQueryParam } from '@/composables/useQueryState'
 import { useIsMobile } from '@/composables/useBreakpoints'
 import { useEntities } from '@/queries'
+import { useLocations } from '@/queries/capture'
 import { docEntityIds, entityOptions } from '@/lib/entities'
 import { cn } from '@/lib/utils'
 
@@ -50,6 +51,15 @@ const status = useQueryParam('status')
 const review = useQueryParam('needsReview')
 const after = useQueryParam('after')
 const before = useQueryParam('before')
+const place = useQueryParam('location')
+const paper = useQueryParam('paper')
+const locations = useLocations()
+const placeOptions = computed<PickerOption[]>(() => (locations.data.value ?? []).map((l) => ({ id: l.name, label: l.name })))
+const paperOptions = computed<PickerOption[]>(() => [
+  { id: 'shred_ok', label: t('capture.paper.shred_ok') },
+  { id: 'keep_original', label: t('capture.paper.keep_original') },
+  { id: 'unknown', label: t('capture.paper.unknown') },
+])
 
 const tagOptions = useTagOptions()
 const fromOptions = useCorrespondentOptions()
@@ -92,6 +102,8 @@ const dimensions = computed<Dimension[]>(() => {
   ]
   if (props.showFolder) out.push({ key: 'folder', label: t('filters.folder'), icon: Folder, options: folderOptions.value, model: folder })
   out.push({ key: 'status', label: t('filters.status'), icon: CircleDot, options: statusOptions.value, model: statusValue })
+  out.push({ key: 'location', label: t('capture.location.label'), icon: MapPin, options: placeOptions.value, model: place })
+  out.push({ key: 'paper', label: t('capture.paper.label'), icon: Archive, options: paperOptions.value, model: paper })
   return out
 })
 
@@ -142,7 +154,11 @@ function facetsFor(d: Dimension): Facet[] {
           ? countBy(docs.map((doc) => doc.documentTypeId))
           : d.key === 'folder'
             ? countBy(docs.map((doc) => doc.folderId))
-            : countBy(docs.flatMap((doc): string[] => (doc.needsReview ? ['review', doc.status] : [doc.status])))
+            : d.key === 'location'
+              ? countBy(docs.map((doc) => doc.location))
+              : d.key === 'paper'
+                ? countBy(docs.map((doc) => doc.paper))
+                : countBy(docs.flatMap((doc): string[] => (doc.needsReview ? ['review', doc.status] : [doc.status])))
   return d.options
     .map((o) => ({ value: o.id, label: o.label, color: o.color, count: counts.get(o.id) ?? 0, active: d.model.value === o.id }))
     .filter((f) => f.active || f.count > 0)

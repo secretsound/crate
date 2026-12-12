@@ -50,6 +50,8 @@ type Service struct {
 	queue  Enqueuer
 	broker *events.Broker
 	means  meansCache
+	// lowRes disables automatic AI jobs (CRATE_LOW_RESOURCE).
+	lowRes bool
 
 	// Test seams: when set they replace the configured providers.
 	testEmb      Provider
@@ -81,6 +83,8 @@ func (s *Service) Register(q *jobs.Queue) {
 	q.Register(JobEmbed, s.handleEmbed)
 	q.Register(JobNeighbors, s.handleNeighbors)
 	q.Register(JobMatch, s.handleMatch)
+	q.Register(JobSummarize, s.handleSummarize)
+	q.Register(JobTranslate, s.handleTranslate)
 	s.queue = q
 }
 
@@ -99,9 +103,17 @@ func (s *Service) onDomain(ev events.DomainEvent) {
 	s.EnqueueProcessed(context.Background(), ev.DocumentID)
 }
 
+// SetLowResource turns off the automatic AI jobs that follow processing
+// (neighbors, suggestions, embeddings, matching). Jobs an admin starts by
+// hand still run.
+func (s *Service) SetLowResource(v bool) { s.lowRes = v }
+
 // EnqueueProcessed queues neighbor ranking and, when AI is on and the
 // document is not excluded, suggestion and embedding jobs.
 func (s *Service) EnqueueProcessed(ctx context.Context, docID string) {
+	if s.lowRes {
+		return
+	}
 	s.enqueue(ctx, JobNeighbors, docID)
 	cfg, err := s.LoadConfig(ctx)
 	if err != nil || !cfg.Enabled {
@@ -117,6 +129,8 @@ func (s *Service) EnqueueProcessed(ctx context.Context, docID string) {
 		s.enqueue(ctx, JobEmbed, docID)
 	} else if cfg.matchingActive() {
 		s.enqueue(ctx, JobMatch, docID)
+	} else {
+		s.EnqueueSummary(ctx, docID)
 	}
 }
 
@@ -127,6 +141,8 @@ func (s *Service) EnqueueSuggest(ctx context.Context, docID string) (*store.Job,
 
 // Forget drops stored AI data for a document.
 func (s *Service) Forget(ctx context.Context, docID string) error {
+	_ = s.st.DeleteDocumentSummary(ctx, docID)
+	_ = s.st.DeleteTranslation(ctx, docID, "")
 	return s.st.ClearAIData(ctx, docID)
 }
 

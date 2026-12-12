@@ -1,13 +1,23 @@
 import {
   BellRing,
   Boxes,
+  CalendarX2,
   Cable,
   Copy,
   DatabaseBackup,
   FileText,
+  History,
   KeyRound,
+  Layers,
+  Link2,
+  ListChecks,
+  Hourglass,
+  QrCode,
+  ScanBarcode,
   ListTodo,
+  ScrollText,
   Server,
+  UserRoundCheck,
   Shapes,
   SlidersHorizontal,
   Sparkles,
@@ -67,6 +77,7 @@ export function buildNavSections(t: Translate, opts: { isAdmin: boolean; path?: 
   const library: NavLink[] = [
     { id: 'documents', to: '/documents', icon: FileText, label: t('nav.allDocuments'), active: opts.routeName === 'documents' },
     { id: 'duplicates', to: '/duplicates', icon: Copy, label: t('nav.duplicates') },
+    { id: 'shares', to: '/shares', icon: Link2, label: t('nav.shares') },
     { id: 'trash', to: '/trash', icon: Trash2, label: t('nav.trash') },
   ]
   const organize: NavLink[] = [
@@ -75,9 +86,14 @@ export function buildNavSections(t: Translate, opts: { isAdmin: boolean; path?: 
     { id: 'correspondents', to: '/correspondents', icon: Users, label: t('nav.correspondents') },
     { id: 'kinds', to: '/kinds', icon: Shapes, label: t('nav.documentTypes') },
     { id: 'fields', to: '/fields', icon: SlidersHorizontal, label: t('nav.fields') },
+    { id: 'gaps', to: '/gaps', icon: CalendarX2, label: t('nav.gaps') },
+    { id: 'checklists', to: '/checklists', icon: ListChecks, label: t('nav.checklists') },
+    { id: 'retention', to: '/retention', icon: Hourglass, label: t('nav.retention') },
   ]
   const automate: NavLink[] = [
     { id: 'sources', to: '/sources', icon: Cable, label: t('nav.sources') },
+    { id: 'labels', to: '/labels', icon: QrCode, label: t('nav.labels') },
+    { id: 'cover-sheets', to: '/cover-sheets', icon: ScanBarcode, label: t('nav.coverSheets') },
     {
       id: 'automations',
       to: '/automations',
@@ -90,9 +106,13 @@ export function buildNavSections(t: Translate, opts: { isAdmin: boolean; path?: 
   ]
   const admin: NavLink[] = [
     { id: 'users', to: '/admin/users', icon: UserCog, label: t('nav.users') },
+    { id: 'spaces', to: '/admin/spaces', icon: Layers, label: t('nav.spaces') },
+    { id: 'guests', to: '/admin/guests', icon: UserRoundCheck, label: t('nav.guests') },
+    { id: 'audit', to: '/admin/audit', icon: History, label: t('nav.audit') },
     { id: 'ai', to: '/admin/ai', icon: Sparkles, label: t('nav.ai') },
     { id: 'jobs', to: '/admin/jobs', icon: ListTodo, label: t('nav.jobs') },
     { id: 'system', to: '/admin/system', icon: Server, label: t('nav.system') },
+    { id: 'logs', to: '/admin/logs', icon: ScrollText, label: t('nav.logs') },
     { id: 'data', to: '/admin/data', icon: DatabaseBackup, label: t('nav.importExport') },
   ]
   const out: NavSection[] = [

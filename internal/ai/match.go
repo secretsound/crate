@@ -888,6 +888,7 @@ func (s *Service) handleMatch(ctx context.Context, job *store.Job) error {
 		return err
 	}
 	if !cfg.Matching.Targets.Any() {
+		s.EnqueueSummary(ctx, doc.ID)
 		return nil
 	}
 	if _, err := s.matchDocument(ctx, doc, cfg, false); err != nil {
@@ -896,6 +897,8 @@ func (s *Service) handleMatch(ctx context.Context, job *store.Job) error {
 		}
 		return classify(err)
 	}
+	// The Kind is known now, so the summary can use its extraction schema.
+	s.EnqueueSummary(ctx, doc.ID)
 	return nil
 }
 

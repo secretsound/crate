@@ -21,7 +21,9 @@ import (
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/jobs"
+	"github.com/crate-docs/crate/internal/obs"
 	"github.com/crate-docs/crate/internal/pipeline"
+	"github.com/crate-docs/crate/internal/smart"
 	"github.com/crate-docs/crate/internal/storage"
 	"github.com/crate-docs/crate/internal/store"
 	"github.com/crate-docs/crate/web"
@@ -32,7 +34,9 @@ func serveCmd() error {
 	if err != nil {
 		return err
 	}
-	log := newLogger(cfg)
+	// Recent log lines are kept in memory for the admin log viewer.
+	ring := obs.NewRing(2000)
+	log := slog.New(ring.Handler(newLogger(cfg).Handler()))
 	slog.SetDefault(log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -96,7 +100,22 @@ func serveCmd() error {
 	if err != nil {
 		return err
 	}
+	capture, err := setupCapture(cfg, st, ing, sources, auto, broker, log)
+	if err != nil {
+		return err
+	}
 	aiSvc, mcpHandler, err := setupAI(cfg, st, queue, broker, ing, log)
+	if err != nil {
+		return err
+	}
+
+	proc.SetOCRBackends(pipeline.OCRBackends{
+		Vision: aiSvc, AllowRemote: aiSvc.AllowRemote,
+		RemoteToken: func(ctx context.Context) string { return aiSvc.OpenSecret(ctx, pipeline.RemoteSecretKey) },
+		VoiceToken:  func(ctx context.Context) string { return aiSvc.OpenSecret(ctx, pipeline.VoiceSecretKey) },
+	})
+
+	rel, relRT, err := setupReliability(ctx, cfg, st, files, broker, sources, ring, tmpDir, log)
 	if err != nil {
 		return err
 	}
@@ -105,7 +124,7 @@ func serveCmd() error {
 		Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing,
 		Tools: tools, Log: log, Version: fullVersion(), Web: web.Dist(),
 		Automation: auto.engine, Notify: auto.notify, FileOps: ops, Sources: sources.api,
-		AI: aiSvc, MCP: mcpHandler,
+		AI: aiSvc, MCP: mcpHandler, Reliability: rel,
 	})
 
 	httpSrv := &http.Server{
@@ -137,8 +156,15 @@ func serveCmd() error {
 		defer wg.Done()
 		janitor(bgCtx, st, ing, log)
 	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		smart.NewGapService(st, broker, log.With("component", "gaps")).Run(bgCtx)
+	}()
 	auto.start(bgCtx, &wg)
 	sources.start(bgCtx, &wg)
+	capture.start(bgCtx, &wg)
+	relRT.start(bgCtx, &wg)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -150,6 +176,17 @@ func serveCmd() error {
 		log.Info("listening", "addr", ln.Addr().String(), "basePath", cfg.BasePath)
 		errCh <- httpSrv.Serve(ln)
 	}()
+	if relRT.acme != nil {
+		// Built-in HTTPS next to the plain listener (which stays for health
+		// checks and reverse proxies).
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := relRT.acme.Serve(bgCtx, srv.Handler(), log); err != nil {
+				log.Error("automatic https stopped", "err", err)
+			}
+		}()
+	}
 
 	select {
 	case err := <-errCh:
@@ -195,6 +232,7 @@ func janitor(ctx context.Context, st *store.Store, ing *ingest.Service, log *slo
 		}
 		_ = st.DeleteFinishedJobs(ctx, time.Now().Add(-7*24*time.Hour))
 		purgeOldTrash(ctx, st, ing, log)
+		pruneAccessData(ctx, st, log)
 		select {
 		case <-ctx.Done():
 			return
@@ -225,4 +263,19 @@ func purgeOldTrash(ctx context.Context, st *store.Store, ing *ingest.Service, lo
 	if len(ids) > 0 {
 		log.Info("purged old trash", "count", len(ids), "retentionDays", days)
 	}
+}
+
+// pruneAccessData applies the audit retention setting (default 365 days, 0
+// keeps everything) and removes long-dead share links.
+func pruneAccessData(ctx context.Context, st *store.Store, log *slog.Logger) {
+	days := 365
+	if settings, err := st.GetSettings(ctx); err == nil {
+		if raw, ok := settings["auditRetentionDays"]; ok {
+			_ = json.Unmarshal(raw, &days)
+		}
+	}
+	if n, err := st.PruneAudit(ctx, days); err == nil && n > 0 {
+		log.Info("pruned audit log", "count", n, "retentionDays", days)
+	}
+	_, _ = st.PruneShareLinks(ctx, 30*24*time.Hour)
 }

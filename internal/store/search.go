@@ -5,6 +5,7 @@ import (
 	"html"
 	"strings"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/search"
 )
 
@@ -26,6 +27,7 @@ type SearchParams struct {
 	Query    search.Query
 	FolderID string // includes subfolders
 	TagID    string
+	SpaceID  string // only documents in this space (the space switcher)
 	Limit    int
 }
 
@@ -54,12 +56,17 @@ func (s *Store) docDateExpr() string {
 }
 
 // filters builds the non-text conditions shared by both dialects.
-func (s *Store) searchFilters(p SearchParams) *where {
+func (s *Store) searchFilters(ctx context.Context, p SearchParams) *where {
 	w := &where{}
 	w.add("d.deleted_at IS NULL")
+	// Secret documents never surface in search for anyone but their owner.
+	w.addCond(access.FromContext(ctx).DocSearch("d"))
 	q := p.Query
 	if p.FolderID != "" {
 		w.add(`d.folder_id IN (SELECT c.id FROM folders c JOIN folders f ON c.id_path LIKE f.id_path || '%' WHERE f.id = ?)`, p.FolderID)
+	}
+	if p.SpaceID != "" {
+		w.add("d.space_id = ?", p.SpaceID)
 	}
 	if p.TagID != "" {
 		w.add("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND dt.tag_id = ?)", p.TagID)
@@ -86,6 +93,7 @@ func (s *Store) searchFilters(p SearchParams) *where {
 		w.add(`d.folder_id IN (SELECT c.id FROM folders c JOIN folders f ON c.id_path LIKE f.id_path || '%'
 			WHERE lower(f.name) = lower(?) OR lower(f.path) = lower(?))`, q.Folder, path)
 	}
+	s.applyCaptureFilter(w, OrgFilter{Location: q.Location, PaperStatus: q.Paper})
 	dateExpr := s.docDateExpr()
 	if q.After != "" {
 		w.add(dateExpr+" >= ?", q.After)
@@ -98,7 +106,7 @@ func (s *Store) searchFilters(p SearchParams) *where {
 
 // searchWithoutText lists filtered documents, newest first.
 func (s *Store) searchWithoutText(ctx context.Context, p SearchParams) ([]SearchHit, int, error) {
-	w := s.searchFilters(p)
+	w := s.searchFilters(ctx, p)
 	var total int
 	if err := s.r.queryRow(ctx, `SELECT COUNT(*) FROM documents d`+w.sql(), w.args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -177,7 +185,7 @@ func (x *sqliteSearcher) Search(ctx context.Context, p SearchParams) ([]SearchHi
 		return s.searchWithoutText(ctx, p)
 	}
 	match := ftsMatch(p.Query)
-	w := s.searchFilters(p)
+	w := s.searchFilters(ctx, p)
 	w.conds = append([]string{"documents_fts MATCH ?"}, w.conds...)
 	w.args = append([]any{match}, w.args...)
 	from := ` FROM documents_fts JOIN documents d ON d.id = documents_fts.document_id`
@@ -240,7 +248,7 @@ func (x *pgSearcher) Search(ctx context.Context, p SearchParams) ([]SearchHit, i
 	if !p.Query.HasText() {
 		return s.searchWithoutText(ctx, p)
 	}
-	w := s.searchFilters(p)
+	w := s.searchFilters(ctx, p)
 	w.conds = append([]string{"ds.tsv @@ qq.q"}, w.conds...)
 	from := ` FROM documents d JOIN document_search ds ON ds.document_id = d.id
 		CROSS JOIN (SELECT to_tsquery('english', ?) AS q) qq`

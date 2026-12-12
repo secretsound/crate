@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/crate-docs/crate/internal/access"
 )
 
 // Version is one stored revision of a document's file. Version 1 is always
@@ -91,6 +93,11 @@ func (s *Store) AddVersion(ctx context.Context, d *Document, fileKey, mimeType s
 		if _, err := r.exec(ctx, `INSERT INTO document_versions (id, document_id, version, file_key, mime_type, size, page_count, reason, created_by, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, d.ID, next, fileKey, mimeType, size, pageCount, reason, userID, tsFor(r.d, now())); err != nil {
 			return mapErr(err)
+		}
+		// Keep the text of the version being replaced for "Compare with previous".
+		if _, err := r.exec(ctx, `INSERT INTO document_version_texts (document_id, version, content)
+			SELECT id, current_version, content FROM documents WHERE id = ? ON CONFLICT (document_id, version) DO NOTHING`, d.ID); err != nil {
+			return err
 		}
 		var vk *string
 		if fileKey != d.OriginalKey {
@@ -258,10 +265,11 @@ func (s *Store) SaveFingerprint(ctx context.Context, f Fingerprint) error {
 
 // ListFingerprints returns fingerprints of live documents except exclude.
 func (s *Store) ListFingerprints(ctx context.Context, exclude string) ([]Fingerprint, error) {
+	vis := access.FromContext(ctx).DocView("d")
 	rows, err := s.r.query(ctx, `SELECT f.document_id, f.dhash, f.simhash, f.text_len FROM document_fingerprints f
-		JOIN documents d ON d.id = f.document_id WHERE d.deleted_at IS NULL AND f.document_id <> ?
+		JOIN documents d ON d.id = f.document_id WHERE d.deleted_at IS NULL AND `+vis.SQL+` AND f.document_id <> ?
 		AND NOT EXISTS (SELECT 1 FROM duplicate_ignores i WHERE (i.document_id = ? AND i.other_id = f.document_id)
-			OR (i.other_id = ? AND i.document_id = f.document_id))`, exclude, exclude, exclude)
+			OR (i.other_id = ? AND i.document_id = f.document_id))`, append(vis.Args, exclude, exclude, exclude)...)
 	if err != nil {
 		return nil, err
 	}

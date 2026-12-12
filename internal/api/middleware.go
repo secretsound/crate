@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/auth"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -22,6 +23,7 @@ type ctxKey int
 const (
 	userKey ctxKey = iota
 	authKindKey
+	sessionKey
 )
 
 type authKind int
@@ -120,6 +122,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		var (
 			user *store.User
 			kind authKind
+			sess *store.Session
 		)
 		if h := r.Header.Get("Authorization"); h != "" {
 			token, ok := strings.CutPrefix(h, "Bearer ")
@@ -146,7 +149,8 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			user, kind = u, authBearer
 		} else if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
 			hash := auth.HashToken(c.Value)
-			u, sess, err := s.store.SessionUser(ctx, hash)
+			u, ses, err := s.store.SessionUser(ctx, hash)
+			sess = ses
 			if err != nil {
 				if !errors.Is(err, store.ErrNotFound) {
 					s.writeErr(w, r, err)
@@ -163,6 +167,13 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				}
 			}
 			user, kind = u, authCookie
+		} else if u, err := s.forwardAuthUser(r); err != nil {
+			s.writeErr(w, r, errUnauthorized)
+			return
+		} else if u != nil {
+			// Identity asserted by a trusted forward-auth proxy; treated like a
+			// browser session (CSRF header required for changes).
+			user, kind = u, authCookie
 		}
 		if user == nil || user.Disabled {
 			s.writeErr(w, r, errUnauthorized)
@@ -174,6 +185,15 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		}
 		ctx = context.WithValue(ctx, userKey, user)
 		ctx = context.WithValue(ctx, authKindKey, kind)
+		ctx, err := s.withViewer(ctx, r, user, kind, sess)
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		if user.FamilyRole == access.RoleGuest && !guestAllowed(r) {
+			writeError(w, http.StatusForbidden, errForbidden.code, "guests can only view what was shared with them")
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

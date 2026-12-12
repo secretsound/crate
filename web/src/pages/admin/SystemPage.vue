@@ -4,10 +4,17 @@ import { useI18n } from 'vue-i18n'
 import Button from '@/components/ui/Button.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import IntegrityCard from '@/components/system/IntegrityCard.vue'
+import MetricsCard from '@/components/system/MetricsCard.vue'
+import ProxyCard from '@/components/system/ProxyCard.vue'
+import ResourceStats from '@/components/system/ResourceStats.vue'
+import UpdateCard from '@/components/system/UpdateCard.vue'
 import { useSystemStatus } from '@/queries'
+import { useSystemConfig } from '@/queries/reliability'
 
 const { t } = useI18n()
 const system = useSystemStatus()
+const config = useSystemConfig()
 </script>
 
 <template>
@@ -57,5 +64,19 @@ const system = useSystemStatus()
         </template>
       </dl>
     </section>
+
+    <div class="mt-6 flex flex-col gap-6">
+      <ResourceStats />
+      <template v-if="config.data.value">
+        <IntegrityCard :config="config.data.value" />
+        <UpdateCard :config="config.data.value" />
+        <ProxyCard :config="config.data.value" />
+        <MetricsCard :config="config.data.value" />
+      </template>
+      <template v-else-if="config.isPending.value">
+        <Skeleton class="h-48 rounded-xl" />
+        <Skeleton class="h-48 rounded-xl" />
+      </template>
+    </div>
   </div>
 </template>

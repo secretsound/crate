@@ -371,7 +371,7 @@ export function registerAutomationRoutes(route: (method: string, path: string, h
     return json({
       triggers: [
         'document.added', 'document.processed', 'document.updated', 'document.tagged', 'document.moved',
-        'field.changed', 'date.reached', 'schedule', 'processing.failed', 'backup.failed', 'storage.low',
+        'field.changed', 'date.reached', 'schedule', 'processing.failed', 'backup.failed', 'storage.low', 'integrity.failed', 'gap.detected', 'retention.due',
       ],
       sources: ['upload', 'email', 'consume', 'cloud', 'webdav', 'api'],
       actions: ['addTags', 'removeTags', 'setFolder', 'setCorrespondent', 'setDocumentType', 'setTitle', 'addNote', 'notify', 'webhook'].map((type) => ({

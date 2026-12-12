@@ -4,7 +4,7 @@ import { onKeyStroke } from '@vueuse/core'
 import { computed, defineAsyncComponent, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import type { DocumentListParams, DocumentSort, DocumentStatus } from '@/api'
+import type { DocumentListParams, DocumentSort, DocumentStatus, PaperStatus } from '@/api'
 import Button from '@/components/ui/Button.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -98,6 +98,8 @@ const dayParam = useQueryParam('day')
 const statusParam = useQueryParam('status')
 const afterParam = useQueryParam('after')
 const beforeParam = useQueryParam('before')
+const placeParam = useQueryParam('location')
+const paperParam = useQueryParam('paper')
 const STATUSES: DocumentStatus[] = ['pending', 'processing', 'ready', 'failed']
 const entities = useEntities()
 const saveOpen = ref(false)
@@ -116,6 +118,8 @@ const params = computed<DocumentListParams>(() => {
   if (after.value) p.dateFrom = after.value
   if (before.value) p.dateTo = before.value
   if (toParam.value) p.toCorrespondentId = toParam.value
+  if (placeParam.value) p.location = placeParam.value
+  if (['shred_ok', 'keep_original', 'unknown'].includes(paperParam.value ?? '')) p.paper = paperParam.value as PaperStatus
   if (reviewParam.value === 'true' || reviewParam.value === '1') p.needsReview = true
   if (duplicatesParam.value === 'true' || duplicatesParam.value === '1') p.duplicates = true
   if (missingParam.value === 'true' || missingParam.value === '1') p.missingFields = true
@@ -204,6 +208,9 @@ const activeFilters = computed(() => {
           : t('filters.before', { date: formatDate(before.value!, locale.value) })
     out.push({ key: 'dateRange', label, clear: () => ((afterParam.value = undefined), (beforeParam.value = undefined)) })
   }
+  if (placeParam.value) out.push({ key: 'location', label: `${t('capture.location.label')}: ${placeParam.value}`, clear: () => (placeParam.value = undefined) })
+  if (paperParam.value && ['shred_ok', 'keep_original', 'unknown'].includes(paperParam.value))
+    out.push({ key: 'paper', label: t(`capture.paper.${paperParam.value}`), clear: () => (paperParam.value = undefined) })
   if (toParam.value) out.push({ key: 'to', label: `${t('terms.to')}: ${toParam.value}`, clear: () => (toParam.value = undefined) })
   if (location.value !== 'folder' && folderQuery.value) {
     const name = (folders.data.value ?? []).find((f) => f.id === folderQuery.value)?.name ?? '…'
@@ -251,6 +258,8 @@ const FILTER_KEYS = [
   'status',
   'after',
   'before',
+  'location',
+  'paper',
 ]
 
 // One replace: sequential param setters would each start from the stale route.query.

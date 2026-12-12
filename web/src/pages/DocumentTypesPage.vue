@@ -2,6 +2,8 @@
 import { Shapes } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import TaxonomyManager from '@/components/common/TaxonomyManager.vue'
+import KindSensitivityCard from '@/components/access/KindSensitivityCard.vue'
+import KindExtractionCard from '@/components/smart/KindExtractionCard.vue'
 import { useDocumentTypes } from '@/queries'
 
 const { t } = useI18n()
@@ -21,4 +23,6 @@ const list = useDocumentTypes()
     :empty-body="t('taxonomy.documentTypesEmptyBody')"
     :empty-icon="Shapes"
   />
+  <KindExtractionCard />
+  <KindSensitivityCard />
 </template>

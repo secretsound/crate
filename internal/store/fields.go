@@ -52,6 +52,7 @@ type FieldDefinition struct {
 	KindIDs       []string  `json:"kindIds"`
 	DocumentCount int       `json:"documentCount"`
 	CreatedAt     time.Time `json:"createdAt"`
+	SpaceID       *string   `json:"spaceId"`
 }
 
 // KindField is one entry of a document type's field template.
@@ -144,9 +145,9 @@ func (s *Store) validateFieldDef(f *FieldDefinition) error {
 	return nil
 }
 
-const fieldSelect = `SELECT f.id, f.name, f.key, f.type, f.options, f.description, f.created_at,
+const fieldSelect = `SELECT f.id, f.name, f.key, f.type, f.options, f.description, f.created_at, f.space_id,
 	(SELECT COUNT(*) FROM document_field_values v JOIN documents d ON d.id = v.document_id
-	 WHERE v.field_id = f.id AND d.deleted_at IS NULL)
+	 WHERE v.field_id = f.id AND d.deleted_at IS NULL{DV})
 	FROM field_definitions f`
 
 func scanField(row scanner) (*FieldDefinition, error) {
@@ -155,7 +156,7 @@ func scanField(row scanner) (*FieldDefinition, error) {
 		opts string
 		ct   nullTime
 	)
-	if err := row.Scan(&f.ID, &f.Name, &f.Key, &f.Type, &opts, &f.Description, &ct, &f.DocumentCount); err != nil {
+	if err := row.Scan(&f.ID, &f.Name, &f.Key, &f.Type, &opts, &f.Description, &ct, &f.SpaceID, &f.DocumentCount); err != nil {
 		return nil, mapErr(err)
 	}
 	_ = json.Unmarshal([]byte(opts), &f.Options)
@@ -166,7 +167,8 @@ func scanField(row scanner) (*FieldDefinition, error) {
 
 // ListFieldDefinitions returns all custom fields ordered by name.
 func (s *Store) ListFieldDefinitions(ctx context.Context) ([]*FieldDefinition, error) {
-	rows, err := s.r.query(ctx, fieldSelect+` ORDER BY lower(f.name)`)
+	q, qargs := taxQuery(ctx, fieldSelect, taxField, "f", "")
+	rows, err := s.r.query(ctx, q+` ORDER BY lower(f.name)`, qargs...)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +206,8 @@ func (s *Store) ListFieldDefinitions(ctx context.Context) ([]*FieldDefinition, e
 
 // GetFieldDefinition looks a field up by ID or key.
 func (s *Store) GetFieldDefinition(ctx context.Context, idOrKey string) (*FieldDefinition, error) {
-	f, err := scanField(s.r.queryRow(ctx, fieldSelect+` WHERE f.id = ? OR lower(f.key) = lower(?)`, idOrKey, idOrKey))
+	q, qargs := taxQuery(ctx, fieldSelect, taxField, "f", "f.id = ? OR lower(f.key) = lower(?)", idOrKey, idOrKey)
+	f, err := scanField(s.r.queryRow(ctx, q, qargs...))
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +240,7 @@ func (s *Store) CreateFieldDefinition(ctx context.Context, f *FieldDefinition) (
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, f.ID, f.Name, f.Key, string(f.Type), string(opts), f.Description, t, t); err != nil {
 		return nil, mapErr(err)
 	}
+	scopeNew(ctx, s.r, "field_definitions", f.ID)
 	return s.GetFieldDefinition(ctx, f.ID)
 }
 
@@ -251,6 +255,9 @@ type FieldDefinitionPatch struct {
 }
 
 func (s *Store) UpdateFieldDefinition(ctx context.Context, id string, p FieldDefinitionPatch) (*FieldDefinition, error) {
+	if err := taxEditable(ctx, s.r, "field_definitions", taxField, id); err != nil {
+		return nil, err
+	}
 	f, err := s.GetFieldDefinition(ctx, id)
 	if err != nil {
 		return nil, err
@@ -285,6 +292,9 @@ func (s *Store) UpdateFieldDefinition(ctx context.Context, id string, p FieldDef
 }
 
 func (s *Store) DeleteFieldDefinition(ctx context.Context, id string) error {
+	if err := taxEditable(ctx, s.r, "field_definitions", taxField, id); err != nil {
+		return err
+	}
 	return affected(s.r.exec(ctx, `DELETE FROM field_definitions WHERE id = ?`, id))
 }
 
@@ -615,7 +625,8 @@ func (s *Store) SetDocumentFields(ctx context.Context, docID string, values map[
 
 func setDocumentFieldsTx(ctx context.Context, r runner, docID string, values map[string]json.RawMessage) error {
 	for idOrKey, raw := range values {
-		f, err := scanField(r.queryRow(ctx, fieldSelect+` WHERE f.id = ? OR lower(f.key) = lower(?)`, idOrKey, idOrKey))
+		q, qargs := taxQuery(ctx, fieldSelect, taxField, "f", "f.id = ? OR lower(f.key) = lower(?)", idOrKey, idOrKey)
+		f, err := scanField(r.queryRow(ctx, q, qargs...))
 		if err == ErrNotFound {
 			return fmt.Errorf("%w: unknown field %q", ErrInvalidRef, idOrKey)
 		}

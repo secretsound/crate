@@ -8,6 +8,7 @@ import TagPill from './TagPill.vue'
 import EntityChips from './EntityChips.vue'
 import { docEntityIds } from '@/lib/entities'
 import StatusBadge from './StatusBadge.vue'
+import PaperBadge from '@/components/capture/PaperBadge.vue'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { CardLookups } from './types'
@@ -72,6 +73,7 @@ const entityIds = computed(() => docEntityIds(props.doc))
         <TagPill v-for="tag in visibleTags" :key="tag.id" :name="tag.name" :color="tag.color" class="min-w-0" />
         <span v-if="extraTags" class="text-[11px] text-muted-foreground">+{{ extraTags }}</span>
       </div>
+      <PaperBadge v-if="!compact && doc.paper && doc.paper !== 'unknown'" :status="doc.paper" class="self-start" />
       <EntityChips v-if="!compact && entityIds.length" :ids="entityIds" :max="2" class="flex-nowrap overflow-hidden" />
     </div>
   </div>

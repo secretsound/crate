@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/auth"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -21,6 +22,8 @@ type credentials struct {
 	DisplayName string `json:"displayName"`
 	Email       string `json:"email"`
 	Role        string `json:"role"`
+	// FamilyRole is owner, adult or teen (guests come in through invitations).
+	FamilyRole string `json:"familyRole"`
 }
 
 func (c *credentials) validate() error {
@@ -59,7 +62,11 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"needsSetup": n == 0, "version": s.version})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"needsSetup": n == 0, "version": s.version,
+		"canRestore":  n == 0 && s.rel != nil,
+		"updateCheck": s.rel != nil && s.rel.Updates != nil && s.rel.Updates.Status().Available,
+	})
 	return nil
 }
 
@@ -267,6 +274,13 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) error {
 		u.Role = store.RoleAdmin
 	default:
 		return badRequest("role must be admin or member")
+	}
+	if c.FamilyRole != "" {
+		role, ok := access.ParseRole(c.FamilyRole)
+		if !ok || role == access.RoleGuest {
+			return badRequest("role must be owner, adult or teen")
+		}
+		u.FamilyRole = role
 	}
 	if err := s.store.CreateUser(r.Context(), u); err != nil {
 		return err

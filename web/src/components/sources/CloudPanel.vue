@@ -19,6 +19,7 @@ import { qk, queryClient } from '@/queries'
 const selectClass =
   'h-9 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20'
 
+import SourceAccessFields from '@/components/access/SourceAccessFields.vue'
 const { t } = useI18n()
 const providers = useQuery({ queryKey: qk.cloudProviders, queryFn: () => api.sources.cloud.providers() })
 const list = useQuery({ queryKey: qk.cloudSources, queryFn: () => api.sources.cloud.list() })
@@ -295,6 +296,7 @@ async function remove(id: string) {
               </Badge>
             </div>
             <p class="truncate text-xs text-muted-foreground">{{ src.provider }}<template v-if="src.remotePath"> · {{ src.remotePath }}</template></p>
+            <SourceAccessFields kind="cloud" :id="src.id" />
           </div>
           <Button v-if="!src.connected && oauthProvider(src.provider)" variant="outline" size="sm" :loading="connecting === src.id" @click="connect(src.id)">
             {{ t('sources.cloud.connect') }}

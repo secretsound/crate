@@ -13,6 +13,7 @@ import (
 	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/search"
 	"github.com/crate-docs/crate/internal/store"
+	"github.com/crate-docs/crate/internal/sysconf"
 )
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
@@ -31,6 +32,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
 			Query:    search.Parse(raw),
 			FolderID: q.Get("folderId"),
 			TagID:    q.Get("tagId"),
+			SpaceID:  q.Get("spaceId"),
 			Limit:    limit,
 		})
 		if err != nil {
@@ -97,7 +99,12 @@ func (s *Server) currentSettings(r *http.Request) (map[string]json.RawMessage, e
 	maps.Copy(out, stored)
 	delete(out, docops.PasswordsSetting)
 	for k := range out {
-		if k == "ai.config" || strings.HasPrefix(k, "ai.secret.") {
+		if strings.HasPrefix(k, sysconf.Prefix) {
+			delete(out, k) // reliability configuration has its own endpoints
+		}
+	}
+	for k := range out {
+		if k == "ai.config" || strings.HasPrefix(k, "ai.secret.") || isSmartSecret(k) {
 			delete(out, k)
 		}
 	}
@@ -129,11 +136,17 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) error {
 		if k == "" || len(k) > 128 {
 			return badRequest("invalid setting key %q", k)
 		}
+		if strings.HasPrefix(k, sysconf.Prefix) {
+			return badRequest("use the System and Data pages to change reliability settings")
+		}
 		if k == docops.PasswordsSetting {
 			return badRequest("use /settings/pdf-passwords to change PDF passwords")
 		}
 		if k == "ai.config" || strings.HasPrefix(k, "ai.secret.") {
 			return badRequest("use /ai/settings to change AI configuration")
+		}
+		if isSmartSecret(k) {
+			return badRequest("use /ocr/engines or /voice/settings to change these secrets")
 		}
 	}
 	if err := s.store.PatchSettings(r.Context(), patch); err != nil {

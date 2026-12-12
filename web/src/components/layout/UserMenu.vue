@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
-import { Bookmark, FolderTree, Keyboard, LogOut, MessageCircle, Monitor, Moon, Settings, Sun } from '@lucide/vue'
+import { Bookmark, FolderTree, Keyboard, Layers, LogOut, MessageCircle, Monitor, Moon, Settings, Sun } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -14,6 +14,7 @@ import { usePreferences, type Theme } from '@/stores/preferences'
 import { useUi } from '@/stores/ui'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/composables/useBreakpoints'
+import { spaceLabel, useActiveSpace } from '@/composables/useActiveSpace'
 import { useNavSections, type NavLink } from './nav'
 
 const { t } = useI18n()
@@ -24,6 +25,8 @@ const router = useRouter()
 const isMobile = useIsMobile()
 const nav = useNavSections()
 const saved = useSavedViews()
+const spaceState = useActiveSpace()
+const ALL_SPACES = '__all__'
 // Phones have no sidebar, so the account menu carries its sections; the
 // bottom bar already covers Home, Inbox and Search.
 const menuTop = computed<NavLink[]>(() =>
@@ -86,6 +89,26 @@ async function signOut() {
         <div class="truncate text-sm font-medium">{{ me.data.value?.displayName || me.data.value?.username }}</div>
         <div class="truncate text-xs text-muted-foreground">{{ me.data.value?.email || me.data.value?.username }}</div>
       </div>
+      <template v-if="isMobile && spaceState.worthShowing.value">
+        <DropdownMenuSeparator :class="menuSeparatorClass" />
+        <div :class="menuLabelClass">{{ t('access.spaces.title') }}</div>
+        <DropdownMenuRadioGroup
+          :model-value="spaceState.activeId.value ?? ALL_SPACES"
+          @update:model-value="spaceState.select($event === ALL_SPACES ? null : String($event))"
+        >
+          <DropdownMenuRadioItem :value="ALL_SPACES" :class="cn(menuItemClass, 'data-[state=checked]:text-primary-text')">
+            <Layers /> {{ t('access.spaces.all') }}
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem
+            v-for="s in spaceState.list.value"
+            :key="s.id"
+            :value="s.id"
+            :class="cn(menuItemClass, 'data-[state=checked]:text-primary-text')"
+          >
+            {{ spaceLabel(s, t) }}
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </template>
       <DropdownMenuSeparator :class="menuSeparatorClass" />
       <div :class="menuLabelClass">{{ t('topbar.theme') }}</div>
       <DropdownMenuRadioGroup v-model="prefs.theme">

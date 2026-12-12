@@ -16,7 +16,10 @@ const (
 	FieldChanged        = "field.changed"
 	ProcessingFailed    = "processing.failed"
 	BackupFailed        = "backup.failed"
+	IntegrityFailed     = "integrity.failed"
 	StorageLow          = "storage.low"
+	GapDetected         = "gap.detected"
+	RetentionDue        = "retention.due"
 	FileRequestUploaded = "filerequest.uploaded"
 )
 

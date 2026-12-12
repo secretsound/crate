@@ -14,6 +14,7 @@ import (
 	"github.com/crate-docs/crate/internal/configio"
 	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/pdfops"
+	"github.com/crate-docs/crate/internal/search"
 	"github.com/crate-docs/crate/internal/store"
 )
 
@@ -154,6 +155,9 @@ func documentFilterFromQuery(q url.Values) (store.DocumentFilter, error) {
 		CorrespondentID: firstQuery(q, "correspondentId", "from"),
 		DocumentTypeID:  firstQuery(q, "documentTypeId", "kind"),
 		Status:          q.Get("status"),
+		SpaceID:         q.Get("spaceId"),
+		OwnerID:         q.Get("ownerId"),
+		Sensitivity:     q.Get("sensitivity"),
 		Sort:            q.Get("sort"),
 		Cursor:          q.Get("cursor"),
 		Limit:           limit,
@@ -178,6 +182,12 @@ func documentFilterFromQuery(q url.Values) (store.DocumentFilter, error) {
 		return f, err
 	}
 	f.Org.ToCorrespondentID = firstQuery(q, "toCorrespondentId", "to")
+	f.Org.Location = firstQuery(q, "location")
+	if v := firstQuery(q, "paper", "paperStatus"); v != "" {
+		if f.Org.PaperStatus = search.NormalizePaper(v); f.Org.PaperStatus == "" {
+			return f, badRequest("paper must be shred_ok, keep_original or unknown")
+		}
+	}
 	if set, v := queryFlag(q, "missingFields"); set && v {
 		f.Org.MissingFields = true
 	}

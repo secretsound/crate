@@ -77,7 +77,7 @@ Prefer an existing sender, kind, or tag name when it matches.
 Custom field values must match the field type: text is a string, number is a number, date is YYYY-MM-DD, boolean is true or false, money is {"amount": number, "currency": "USD"}.`
 
 // BuildSuggestPrompt asks for title, date, correspondent, tags, type, and fields.
-func BuildSuggestPrompt(filename, text string, senders, kinds, tags []string, fields []string) Completion {
+func BuildSuggestPrompt(filename, text string, senders, kinds, tags []string, fields []string, extra ...string) Completion {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Filename: %s\n", filename)
 	if len(senders) > 0 {
@@ -91,6 +91,11 @@ func BuildSuggestPrompt(filename, text string, senders, kinds, tags []string, fi
 	}
 	if len(fields) > 0 {
 		fmt.Fprintf(&b, "Custom fields: %s\n", strings.Join(fields, "; "))
+	}
+	for _, e := range extra {
+		if e = strings.TrimSpace(e); e != "" {
+			fmt.Fprintf(&b, "Kind guidance: %s\n", e)
+		}
 	}
 	b.WriteString("\nJSON shape:\n")
 	b.WriteString(`{"title": string|null, "documentDate": "YYYY-MM-DD"|null, "correspondent": string|null, "documentType": string|null, "tags": [string], "fields": {fieldKey: value}}`)

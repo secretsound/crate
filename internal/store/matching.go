@@ -93,7 +93,7 @@ func (s *Store) DocumentChunks(ctx context.Context, docID string) ([]ChunkRow, e
 // LabelsByDocument maps each live, AI-eligible document to the ids of the
 // options of the given target it carries.
 func (s *Store) LabelsByDocument(ctx context.Context, target string) (map[string][]string, error) {
-	live := `d.deleted_at IS NULL AND d.exclude_from_ai = FALSE`
+	live := `d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal'`
 	var q string
 	switch target {
 	case MatchTag:
@@ -128,7 +128,7 @@ func (s *Store) LabelsByDocument(ctx context.Context, target string) (map[string
 // ListMatchableDocuments returns ready, live, AI-eligible documents. With
 // onlyUnlabeled it keeps those missing a label for at least one of targets.
 func (s *Store) ListMatchableDocuments(ctx context.Context, onlyUnlabeled bool, targets []string) ([]string, error) {
-	q := `SELECT d.id FROM documents d WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.status = 'ready'`
+	q := `SELECT d.id FROM documents d WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND d.status = 'ready'`
 	if onlyUnlabeled {
 		var missing []string
 		for _, t := range targets {

@@ -15,12 +15,45 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 const prefix = "v1:"
 
+var (
+	loadedMu sync.Mutex
+	loaded   []*Box
+)
+
+// ReloadAll re-reads the key for every Box created by Load, so a restore
+// that replaced secret.key takes effect without a restart.
+func ReloadAll(dataDir string) error {
+	loadedMu.Lock()
+	defer loadedMu.Unlock()
+	if len(loaded) == 0 {
+		return nil
+	}
+	nb, err := load(dataDir)
+	if err != nil {
+		return err
+	}
+	for _, b := range loaded {
+		b.a.Store(nb.a.Load())
+	}
+	return nil
+}
+
+func remember(b *Box) {
+	loadedMu.Lock()
+	loaded = append(loaded, b)
+	loadedMu.Unlock()
+}
+
 // Box seals and opens values with AES-256-GCM.
-type Box struct{ aead cipher.AEAD }
+type Box struct{ a atomic.Pointer[cipher.AEAD] }
+
+func (b *Box) aead() cipher.AEAD { return *b.a.Load() }
 
 // New returns a Box for a 32-byte key.
 func New(key []byte) (*Box, error) {
@@ -35,12 +68,23 @@ func New(key []byte) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Box{aead: aead}, nil
+	bx := &Box{}
+	bx.a.Store(&aead)
+	return bx, nil
 }
 
 // Load reads the key from CRATE_SECRET_KEY (hex or base64) or from
 // dataDir/secret.key, creating that file on first use.
 func Load(dataDir string) (*Box, error) {
+	b, err := load(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	remember(b)
+	return b, nil
+}
+
+func load(dataDir string) (*Box, error) {
 	if env := strings.TrimSpace(os.Getenv("CRATE_SECRET_KEY")); env != "" {
 		key, err := decodeKey(env)
 		if err != nil {
@@ -67,7 +111,7 @@ func Load(dataDir string) (*Box, error) {
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
-		return Load(dataDir) // created concurrently
+		return load(dataDir) // created concurrently
 	}
 	if err != nil {
 		return nil, err
@@ -80,6 +124,17 @@ func Load(dataDir string) (*Box, error) {
 		return nil, werr
 	}
 	return New(key)
+}
+
+// Reload re-reads the key (after a restore replaced secret.key) and starts
+// using it. Values sealed with the previous key become unreadable.
+func (b *Box) Reload(dataDir string) error {
+	nb, err := load(dataDir)
+	if err != nil {
+		return err
+	}
+	b.a.Store(nb.a.Load())
+	return nil
 }
 
 func decodeKey(s string) ([]byte, error) {
@@ -99,11 +154,11 @@ func (b *Box) Seal(plain []byte) (string, error) {
 	if len(plain) == 0 {
 		return "", nil
 	}
-	nonce := make([]byte, b.aead.NonceSize())
+	nonce := make([]byte, b.aead().NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	out := b.aead.Seal(nonce, nonce, plain, nil)
+	out := b.aead().Seal(nonce, nonce, plain, nil)
 	return prefix + base64.RawStdEncoding.EncodeToString(out), nil
 }
 
@@ -120,11 +175,11 @@ func (b *Box) Open(sealed string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ns := b.aead.NonceSize()
+	ns := b.aead().NonceSize()
 	if len(raw) < ns {
 		return nil, errors.New("secret too short")
 	}
-	plain, err := b.aead.Open(nil, raw[:ns], raw[ns:], nil)
+	plain, err := b.aead().Open(nil, raw[:ns], raw[ns:], nil)
 	if err != nil {
 		return nil, errors.New("cannot decrypt secret (was the secret key changed?)")
 	}

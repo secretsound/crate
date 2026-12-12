@@ -13,6 +13,10 @@ export const useUi = defineStore('ui', () => {
   const filePickerRequest = ref(0)
   const cameraRequest = ref(0)
   const searchFocusRequest = ref(0)
+  /** Opens the network scanner dialog. */
+  const networkScanOpen = ref(false)
+  /** Opens the bulk "location and paper status" dialog for these documents. */
+  const placeRequest = ref<{ ids: ID[]; onDone?: () => void } | null>(null)
 
   function requestNewFolder(parentId: ID | null = currentFolderId.value) {
     newFolderRequest.value = { parentId }
@@ -39,6 +43,8 @@ export const useUi = defineStore('ui', () => {
     filePickerRequest,
     cameraRequest,
     searchFocusRequest,
+    networkScanOpen,
+    placeRequest,
     requestNewFolder,
     openFilePicker,
     openCamera,

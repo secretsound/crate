@@ -1,8 +1,10 @@
 import { apiUrl, ApiError, baseHeaders } from './client'
+import { activeSpaceFilter } from './access'
 import type { ApiErrorBody, ID, UploadedDocument } from './types'
 
 export interface UploadOptions {
   folderId?: ID | null
+  spaceId?: ID | null
   title?: string
   onProgress?: (fraction: number) => void
   signal?: AbortSignal
@@ -15,6 +17,8 @@ export function uploadDocuments(files: File[], opts: UploadOptions = {}): Promis
   const form = new FormData()
   for (const file of files) form.append('file', file, file.name)
   if (opts.folderId) form.append('folderId', opts.folderId)
+  const space = opts.spaceId ?? activeSpaceFilter()
+  if (space) form.append('spaceId', space)
   if (opts.title) form.append('title', opts.title)
 
   return new Promise((resolve, reject) => {

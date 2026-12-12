@@ -48,6 +48,9 @@ type olChatResp struct {
 }
 
 func (p Ollama) Complete(ctx context.Context, c Completion) (string, error) {
+	if len(c.Images) > 0 {
+		return p.completeVision(ctx, c)
+	}
 	if p.Model == "" {
 		return "", fmt.Errorf("ollama model is not set")
 	}

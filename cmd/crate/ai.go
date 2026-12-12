@@ -21,6 +21,7 @@ func setupAI(cfg config.Config, st *store.Store, queue *jobs.Queue, broker *even
 		return nil, nil, err
 	}
 	svc := ai.New(st, box, log.With("component", "ai"))
+	svc.SetLowResource(cfg.LowResource)
 	if err := svc.MigrateLegacy(context.Background()); err != nil {
 		log.Warn("migrate ai settings", "err", err)
 	}

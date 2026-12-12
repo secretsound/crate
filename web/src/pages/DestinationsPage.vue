@@ -4,6 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { destinations, notifications, type Destination, type DestinationInput, type NotificationPreferences } from '@/api/automations'
 import PageHeader from '@/components/common/PageHeader.vue'
+import CalendarFeedCard from '@/components/smart/CalendarFeedCard.vue'
 import Button from '@/components/ui/Button.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -292,6 +293,8 @@ async function testMe() {
       </div>
       <p v-if="pushState" class="mt-2 text-sm text-muted-foreground">{{ pushState }}</p>
     </section>
+
+    <CalendarFeedCard />
 
     <Dialog v-model:open="open" :title="editing ? t('common.edit') : t('automations.addDestination')" size="lg">
       <form class="flex flex-col gap-3" @submit.prevent="save">

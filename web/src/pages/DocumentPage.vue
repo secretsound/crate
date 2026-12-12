@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { DropdownMenuRoot, DropdownMenuTrigger, TabsContent, TabsRoot } from 'reka-ui'
-import { AlertCircle, ArrowLeft, Copy, Download, FileQuestion, FileText, MoreHorizontal } from '@lucide/vue'
+import { AlertCircle, ArrowLeft, Download, EyeOff, FileQuestion, FileText, Lock, MoreHorizontal, ShieldAlert } from '@lucide/vue'
+import { useStorage } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -14,12 +15,21 @@ import TabsList from '@/components/ui/TabsList.vue'
 import TabsTrigger from '@/components/ui/TabsTrigger.vue'
 import DropdownMenuContent from '@/components/ui/DropdownMenuContent.vue'
 import ActionMenuItems from '@/components/ui/ActionMenuItems.vue'
+import KeyFactsCard from '@/components/smart/KeyFactsCard.vue'
+import TranslatedText from '@/components/smart/TranslatedText.vue'
+import PiiDialog from '@/components/smart/PiiDialog.vue'
+import { boxesByPage } from '@/lib/pii'
+import { usePii } from '@/queries/smart'
 import PdfViewer from '@/components/documents/PdfViewer.vue'
 import ImageViewer from '@/components/documents/ImageViewer.vue'
 import MetadataPanel from '@/components/documents/MetadataPanel.vue'
 import InlineTitle from '@/components/documents/InlineTitle.vue'
 import StatusBadge from '@/components/documents/StatusBadge.vue'
+import PaperBadge from '@/components/capture/PaperBadge.vue'
+import ActivityList from '@/components/access/ActivityList.vue'
+import { guardDownloadClick, requestReauth, reauthEpoch, useReauthState } from '@/lib/reauth'
 import { useDocument, useDocumentContent } from '@/queries'
+import { useDocumentActivity } from '@/queries/access'
 import { trashDocuments, updateDocument } from '@/composables/useDocumentActions'
 import { useDocumentMenu } from '@/composables/useDocumentMenu'
 import { useIsMobile } from '@/composables/useBreakpoints'
@@ -37,11 +47,30 @@ const query = useDocument(id)
 const doc = computed(() => query.data.value)
 const notFound = computed(() => query.error.value instanceof api.ApiError && query.error.value.isNotFound)
 
-const tab = ref<'preview' | 'details' | 'text'>('preview')
+const tab = ref<'preview' | 'details' | 'text' | 'activity'>('preview')
 watch(isMobile, (m) => {
   if (!m && tab.value === 'details') tab.value = 'preview'
 })
 const content = useDocumentContent(id, () => tab.value === 'text')
+const activity = useDocumentActivity(id, () => tab.value === 'activity')
+const { fresh } = useReauthState()
+const sensitive = computed(() => doc.value?.sensitivity === 'sensitive' || doc.value?.sensitivity === 'secret')
+const locked = computed(() => sensitive.value && !fresh.value)
+// Opening the page of a sensitive document asks for re-authentication once.
+watch(
+  () => [doc.value?.id, sensitive.value] as const,
+  ([, s]) => {
+    if (s && !fresh.value) void requestReauth()
+  },
+  { immediate: true },
+)
+
+// Personal data: listed in a dialog and optionally blurred in the preview (per user, this browser).
+const pii = usePii(id, () => doc.value?.updatedAt, () => doc.value?.status === 'ready' && !locked.value)
+const piiOpen = ref(false)
+const piiMask = useStorage('crate.pii.mask', false)
+const piiCount = computed(() => pii.data.value?.findings.length ?? 0)
+const piiMasks = computed(() => (piiMask.value && pii.data.value?.mode === 'boxes' ? boxesByPage(pii.data.value.findings) : undefined))
 
 const processing = computed(() => doc.value && (doc.value.status === 'pending' || doc.value.status === 'processing'))
 const imageFallback = ref(false)
@@ -52,7 +81,7 @@ const viewer = computed<'pdf' | 'image' | 'none'>(() => {
   if (isPdf(d.mimeType) || d.hasArchive) return 'pdf'
   return 'none'
 })
-const previewSrc = computed(() => (doc.value ? `${api.documents.previewUrl(doc.value.id)}?v=${encodeURIComponent(doc.value.updatedAt)}` : ''))
+const previewSrc = computed(() => (doc.value ? `${api.documents.previewUrl(doc.value.id)}?v=${encodeURIComponent(doc.value.updatedAt)}-${reauthEpoch.value}` : ''))
 
 const moreActions = computed(() => (doc.value ? actionsFor([doc.value.id], { includeOpen: false }).filter((a) => a.id !== 'delete') : []))
 
@@ -67,6 +96,8 @@ async function remove() {
   back()
   await trashDocuments([d.id])
 }
+
+const guardDownload = (e: MouseEvent) => guardDownloadClick(e, sensitive.value)
 
 async function copyText() {
   const text = content.data.value?.text
@@ -92,10 +123,17 @@ async function copyText() {
           <InlineTitle v-if="doc" :value="doc.title" @save="updateDocument(doc.id, { title: $event }).catch(() => {})" />
           <Skeleton v-else class="h-6 w-64" />
           <StatusBadge v-if="doc" :status="doc.status" hide-ready />
+          <PaperBadge v-if="doc" :status="doc.paper" hide-unknown />
         </div>
         <div v-if="doc" class="flex items-center gap-1">
+          <Tip v-if="piiCount > 0" :content="t('smart.pii.button')">
+            <Button variant="ghost" size="icon" class="relative" :aria-label="t('smart.pii.button')" data-testid="pii-button" @click="piiOpen = true">
+              <EyeOff />
+              <span class="absolute top-1 right-1 rounded-full bg-warning px-1 text-[10px] leading-4 font-semibold text-white tabular">{{ piiCount }}</span>
+            </Button>
+          </Tip>
           <Tip :content="t('actions.downloadOriginal')">
-            <Button variant="ghost" size="icon" as="a" :href="api.documents.downloadUrl(doc.id, true)" download :aria-label="t('actions.downloadOriginal')">
+            <Button variant="ghost" size="icon" as="a" :href="api.documents.downloadUrl(doc.id, true)" download :aria-label="t('actions.downloadOriginal')" @click="guardDownload">
               <Download />
             </Button>
           </Tip>
@@ -121,6 +159,30 @@ async function copyText() {
         <RouterLink :to="`/documents/${doc.supersededBy}`" class="font-medium text-primary-text hover:underline">{{ t('document.newerVersion') }}</RouterLink>
       </div>
 
+      <div
+        v-if="sensitive && doc"
+        class="flex items-center justify-between gap-3 border-b border-border px-4 py-2 text-sm"
+        :class="doc.sensitivity === 'secret' ? 'bg-destructive-soft text-destructive' : 'bg-warning-soft text-warning'"
+        data-testid="sensitivity-banner"
+      >
+        <span class="flex items-center gap-2">
+          <Lock v-if="locked" class="size-4" /><ShieldAlert v-else class="size-4" />
+          {{ locked ? t(`access.sensitivity.${doc.sensitivity}Banner`) : t('access.sensitivity.unlockedBanner') }}
+        </span>
+        <Button v-if="locked" variant="outline" size="sm" data-testid="reveal" @click="requestReauth()">{{ t('access.reauth.reveal') }}</Button>
+      </div>
+
+      <PiiDialog
+        v-if="doc"
+        v-model:open="piiOpen"
+        v-model:mask="piiMask"
+        :doc-id="doc.id"
+        :report="pii.data.value"
+        :loading="pii.isPending.value"
+        :failed="pii.isError.value"
+      />
+      <KeyFactsCard v-if="doc && doc.status === 'ready'" :doc-id="doc.id" />
+
       <div class="flex min-h-0 flex-1" :class="doc?.supersededBy && 'opacity-80'">
         <TabsRoot v-model="tab" class="flex min-w-0 flex-1 flex-col" :unmount-on-hide="false">
           <div class="flex h-12 shrink-0 items-center border-b border-border px-3 md:px-4">
@@ -128,6 +190,7 @@ async function copyText() {
               <TabsTrigger value="preview">{{ t('document.preview') }}</TabsTrigger>
               <TabsTrigger v-if="isMobile" value="details">{{ t('document.details') }}</TabsTrigger>
               <TabsTrigger value="text">{{ t('document.text') }}</TabsTrigger>
+              <TabsTrigger value="activity" data-testid="tab-activity">{{ t('access.activity.tab') }}</TabsTrigger>
             </TabsList>
           </div>
 
@@ -147,7 +210,7 @@ async function copyText() {
               :description="doc.error ?? undefined"
               class="h-full bg-muted/50"
             >
-              <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download>
+              <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download @click="guardDownload">
                 <Download /> {{ t('actions.downloadOriginal') }}
               </Button>
             </EmptyState>
@@ -155,11 +218,12 @@ async function copyText() {
               v-else-if="viewer === 'pdf'"
               :key="previewSrc"
               :src="previewSrc"
+              :masks="piiMasks"
               @error="doc && isImage(doc.mimeType) && (imageFallback = true)"
             />
             <ImageViewer v-else-if="viewer === 'image' && doc" :src="previewSrc" :alt="doc.title" />
             <EmptyState v-else-if="doc" :icon="FileText" :title="t('document.noPreview')" class="h-full bg-muted/50">
-              <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download>
+              <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download @click="guardDownload">
                 <Download /> {{ t('actions.downloadOriginal') }}
               </Button>
             </EmptyState>
@@ -175,13 +239,13 @@ async function copyText() {
                 <Skeleton v-for="i in 12" :key="i" class="h-3.5" :style="{ width: `${60 + ((i * 37) % 40)}%` }" />
               </div>
               <template v-else-if="content.data.value?.text">
-                <div class="mb-3 flex justify-end">
-                  <Button variant="outline" size="sm" @click="copyText"><Copy /> {{ t('document.copyText') }}</Button>
-                </div>
-                <pre class="font-sans text-sm leading-relaxed whitespace-pre-wrap text-foreground/90">{{ content.data.value.text }}</pre>
+                <TranslatedText :doc-id="id" :text="content.data.value.text" @copy="copyText" />
               </template>
               <EmptyState v-else :icon="FileText" :title="t('document.noText')" />
             </div>
+          </TabsContent>
+          <TabsContent value="activity" class="min-h-0 flex-1 overflow-y-auto p-4 data-[state=inactive]:hidden">
+            <ActivityList :entries="activity.data.value?.items ?? []" :loading="activity.isPending.value" />
           </TabsContent>
         </TabsRoot>
 

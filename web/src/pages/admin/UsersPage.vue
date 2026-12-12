@@ -5,11 +5,10 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as api from '@/api'
-import type { AdminUser, UserPatch } from '@/api'
+import type { AdminUser, FamilyRole, UserPatch } from '@/api'
 import Avatar from '@/components/ui/Avatar.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
-import Checkbox from '@/components/ui/Checkbox.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import DropdownMenuContent from '@/components/ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '@/components/ui/DropdownMenuItem.vue'
@@ -29,10 +28,12 @@ const me = useMe()
 const users = useQuery({ queryKey: qk.users, queryFn: api.users.list, staleTime: 60_000 })
 const list = computed(() => users.data.value?.items ?? [])
 const name = (u: AdminUser) => u.displayName || u.username
+const assignable: FamilyRole[] = ['owner', 'adult', 'teen']
+const familyRoleOf = (u: AdminUser): FamilyRole => u.familyRole ?? (u.role === 'admin' ? 'owner' : 'adult')
 
 // --- add user ---
 const addOpen = ref(false)
-const form = ref({ displayName: '', username: '', email: '', password: '', admin: false })
+const form = ref<{ displayName: string; username: string; email: string; password: string; familyRole: Exclude<FamilyRole, 'guest'> }>({ displayName: '', username: '', email: '', password: '', familyRole: 'adult' })
 const touched = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -42,7 +43,7 @@ const errors = computed(() => ({
 }))
 
 function startAdd() {
-  form.value = { displayName: '', username: '', email: '', password: '', admin: false }
+  form.value = { displayName: '', username: '', email: '', password: '', familyRole: 'adult' }
   touched.value = false
   error.value = ''
   addOpen.value = true
@@ -59,7 +60,8 @@ async function submitAdd() {
       password: form.value.password,
       displayName: form.value.displayName.trim() || undefined,
       email: form.value.email.trim() || undefined,
-      role: form.value.admin ? 'admin' : 'member',
+      role: form.value.familyRole === 'owner' ? 'admin' : 'member',
+      familyRole: form.value.familyRole,
     })
     await qc.invalidateQueries({ queryKey: qk.users })
     addOpen.value = false
@@ -171,7 +173,17 @@ async function submitReset() {
               </div>
             </td>
             <td class="px-3 py-2.5">
-              <Badge :variant="u.role === 'admin' ? 'accent' : 'neutral'">{{ t(`settings.roles.${u.role}`) }}</Badge>
+              <select
+                v-if="familyRoleOf(u) !== 'guest'"
+                :value="familyRoleOf(u)"
+                :aria-label="t('access.roles.roleFor', { name: name(u) })"
+                class="h-8 rounded-lg border border-input bg-background px-2 text-sm"
+                :data-testid="`role-${u.username}`"
+                @change="update(u, { familyRole: ($event.target as HTMLSelectElement).value as 'owner' | 'adult' | 'teen' })"
+              >
+                <option v-for="r in assignable" :key="r" :value="r">{{ t(`access.roles.${r}`) }}</option>
+              </select>
+              <Badge v-else variant="warning">{{ t('access.roles.guest') }}</Badge>
             </td>
             <td class="px-3 py-2.5 max-sm:hidden">
               <Badge :variant="u.disabled ? 'destructive' : 'success'">{{ u.disabled ? t('admin.disabled') : t('admin.active') }}</Badge>
@@ -230,10 +242,13 @@ async function submitReset() {
           <Input id="nu-password" v-model="form.password" type="password" autocomplete="new-password" :invalid="touched && !!errors.password" />
           <p v-if="touched && errors.password" class="text-xs text-destructive">{{ errors.password }}</p>
         </div>
-        <label class="flex items-center gap-2 text-sm">
-          <Checkbox :model-value="form.admin" @update:model-value="form.admin = $event === true" />
-          {{ t('settings.makeAdmin') }}
-        </label>
+        <div class="grid gap-1.5">
+          <Label for="nu-role">{{ t('access.roles.label') }}</Label>
+          <select id="nu-role" v-model="form.familyRole" class="h-9 rounded-lg border border-input bg-background px-3 text-sm" data-testid="new-user-role">
+            <option v-for="r in assignable" :key="r" :value="r">{{ t(`access.roles.${r}`) }}</option>
+          </select>
+          <p class="text-xs text-muted-foreground">{{ t(`access.roles.${form.familyRole}Hint`) }}</p>
+        </div>
       </form>
       <template #footer>
         <Button variant="ghost" @click="addOpen = false">{{ t('common.cancel') }}</Button>

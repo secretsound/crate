@@ -8,12 +8,20 @@ export interface User {
   displayName: string
   email: string
   role: Role
+  /** owner, adult, teen or guest. Older servers omit it. */
+  familyRole?: 'owner' | 'adult' | 'teen' | 'guest'
+  /** The space chosen in the switcher; null means all spaces. */
+  activeSpaceId?: ID | null
   createdAt: string
 }
 
 export interface SetupStatus {
   needsSetup: boolean
   version: string
+  /** A backup can be restored (fresh instance). */
+  canRestore?: boolean
+  /** The update notifier has a release source and can be offered. */
+  updateCheck?: boolean
 }
 
 export interface SetupRequest {
@@ -25,6 +33,7 @@ export interface SetupRequest {
 
 export interface CreateUserRequest extends SetupRequest {
   role?: Role
+  familyRole?: 'owner' | 'adult' | 'teen'
 }
 
 /** A user as listed for admins; includes the disabled flag. */
@@ -36,6 +45,7 @@ export interface UserPatch {
   displayName?: string
   email?: string
   role?: Role
+  familyRole?: 'owner' | 'adult' | 'teen'
   disabled?: boolean
 }
 
@@ -101,7 +111,21 @@ export interface Document {
   paymentInfo?: Record<string, unknown> | null
   /** When set, suggestions, embeddings, and chat skip this document. */
   excludeFromAi?: boolean
+  ownerId?: ID | null
+  spaceId?: ID | null
+  /** normal (default), sensitive or secret. */
+  sensitivity?: 'normal' | 'sensitive' | 'secret'
+  /** Where the paper copy is kept, like "Box 3". */
+  location?: string
+  /** Explicit shred-safety choice; empty follows the Kind default. */
+  paperStatus?: PaperStatus | ''
+  /** Effective shred-safety status (own choice, else the Kind default). */
+  paper?: PaperStatus
+  /** The web page a clipped document came from. */
+  sourceUrl?: string
 }
+
+export type PaperStatus = 'shred_ok' | 'keep_original' | 'unknown'
 
 export type UploadedDocument = Document & { duplicate?: boolean }
 
@@ -139,6 +163,12 @@ export interface DocumentListParams {
   duplicates?: boolean
   /** Repeated `field=key:op:value` filters. */
   field?: string[]
+  /** Only this space. Defaults to the space chosen in the switcher. */
+  spaceId?: ID
+  sensitivity?: 'normal' | 'sensitive' | 'secret'
+  /** Exact physical location, like "Box 3". */
+  location?: string
+  paper?: PaperStatus
 }
 
 export interface DocumentList {
@@ -163,6 +193,8 @@ export interface DocumentPatch {
   /** Field id or key to a JSON value. Null clears the value. */
   fields?: Record<string, unknown>
   excludeFromAi?: boolean
+  location?: string | null
+  paperStatus?: PaperStatus | '' | null
 }
 
 export type BulkAction =
@@ -175,15 +207,23 @@ export type BulkAction =
   | 'addEntities'
   | 'removeEntities'
   | 'setEntities'
+  | 'setLocation'
+  | 'setPaperStatus'
+  | 'setSensitivity'
+  | 'setSpace'
 
 export interface BulkRequest {
   ids: ID[]
   action: BulkAction
+  location?: string
+  paperStatus?: PaperStatus | ''
   folderId?: ID | null
   tagIds?: ID[]
   entityIds?: ID[]
   correspondentId?: ID | null
   documentTypeId?: ID | null
+  sensitivity?: 'normal' | 'sensitive' | 'secret'
+  spaceId?: ID | null
 }
 
 export interface Folder {
@@ -213,6 +253,8 @@ export interface DocumentType {
   id: ID
   name: string
   documentCount: number
+  /** Sensitivity applied to new documents of this kind. */
+  defaultSensitivity?: 'normal' | 'sensitive' | 'secret'
 }
 
 export interface SearchParams {
@@ -221,6 +263,7 @@ export interface SearchParams {
   folderId?: ID
   tagId?: ID
   mode?: 'keyword' | 'semantic' | 'hybrid'
+  spaceId?: ID
 }
 
 export interface SearchHit {

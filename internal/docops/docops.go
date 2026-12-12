@@ -295,7 +295,7 @@ func (s *Service) createFrom(ctx context.Context, src *store.Document, path, tit
 	nd, err := s.ingest.IngestReader(ctx, f, fmt.Sprintf("%s-%s.pdf", name, randSuffix()), ingest.Options{
 		Title: title, FolderID: src.FolderID, OwnerID: owner, Source: "split", SourceDetail: src.ID,
 		TagIDs: src.TagIDs, CorrespondentID: src.CorrespondentID, DocumentTypeID: src.DocumentTypeID,
-		SkipExpand: true, SkipPreStage: true,
+		SkipExpand: true, SkipPreStage: true, SpaceID: src.SpaceID, Sensitivity: src.Sensitivity,
 	})
 	if err != nil {
 		return nil, err

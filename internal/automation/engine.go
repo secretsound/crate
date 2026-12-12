@@ -131,7 +131,9 @@ func (e *Engine) onDomain(ev events.DomainEvent) {
 		e.fire(ctx, TriggerDocumentUpdated, ev)
 	case events.FieldChanged:
 		e.fire(ctx, TriggerFieldChanged, ev)
-	case events.BackupFailed, events.StorageLow:
+	case events.RetentionDue:
+		e.fire(ctx, TriggerRetentionDue, ev)
+	case events.BackupFailed, events.StorageLow, events.IntegrityFailed, events.GapDetected:
 		e.fire(ctx, ev.Type, ev)
 	}
 }
@@ -280,7 +282,8 @@ func (e *Engine) handleRun(ctx context.Context, job *store.Job) error {
 		if err != nil {
 			return err
 		}
-		if doc.DeletedAt != nil {
+		// Retention moves documents to the trash before rules see the event.
+		if doc.DeletedAt != nil && inv.Trigger != TriggerRetentionDue {
 			return nil
 		}
 	}

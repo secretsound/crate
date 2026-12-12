@@ -4,6 +4,7 @@ import { ApiError } from '@/api'
 import { BASE_PATH } from '@/lib/base'
 import { queryClient } from '@/queries/client'
 import { qk } from '@/queries/keys'
+import { setActiveSpaceFilter } from '@/api/access'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -60,8 +61,17 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'nav.documentTypes' },
       },
       { path: 'entities', name: 'entities', component: () => import('@/pages/EntitiesPage.vue'), meta: { title: 'nav.entities' } },
+      { path: 'labels', name: 'labels', component: () => import('@/pages/LabelsPage.vue'), meta: { title: 'nav.labels' } },
+      { path: 'cover-sheets', name: 'cover-sheets', component: () => import('@/pages/CoverSheetsPage.vue'), meta: { title: 'nav.coverSheets' } },
+      { path: 'retention', name: 'retention', component: () => import('@/pages/RetentionPage.vue'), meta: { title: 'nav.retention' } },
+      { path: 'asn/:n', name: 'asn', component: () => import('@/pages/AsnResolvePage.vue'), meta: { title: 'capture.asn.title' } },
       { path: 'people', redirect: (to) => ({ path: '/entities', query: to.query }) },
       { path: 'fields', name: 'fields', component: () => import('@/pages/FieldsPage.vue'), meta: { title: 'nav.fields' } },
+      { path: 'gaps', name: 'gaps', component: () => import('@/pages/GapsPage.vue'), meta: { title: 'smart.gaps.title' } },
+      { path: 'year-in-review', redirect: () => `/year-in-review/${new Date().getFullYear()}` },
+      { path: 'year-in-review/:year', name: 'year-in-review', component: () => import('@/pages/YearInReviewPage.vue'), meta: { title: 'smart.year.navTitle' } },
+      { path: 'checklists', name: 'checklists', component: () => import('@/pages/ChecklistsPage.vue'), meta: { title: 'smart.checklists.title' } },
+      { path: 'checklists/:id', name: 'checklist', component: () => import('@/pages/ChecklistDetailPage.vue'), meta: { title: 'smart.checklists.title' } },
       { path: 'duplicates', name: 'duplicates', component: () => import('@/pages/DuplicatesPage.vue'), meta: { title: 'nav.duplicates' } },
       {
         path: 'duplicates/:id',
@@ -76,6 +86,30 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-users',
         component: () => import('@/pages/admin/UsersPage.vue'),
         meta: { title: 'nav.users', admin: true },
+      },
+      {
+        path: 'admin/spaces',
+        name: 'admin-spaces',
+        component: () => import('@/pages/admin/SpacesPage.vue'),
+        meta: { title: 'access.spaces.title', admin: true },
+      },
+      {
+        path: 'admin/guests',
+        name: 'admin-guests',
+        component: () => import('@/pages/admin/GuestsPage.vue'),
+        meta: { title: 'access.guests.title', admin: true },
+      },
+      {
+        path: 'admin/audit',
+        name: 'admin-audit',
+        component: () => import('@/pages/admin/AuditPage.vue'),
+        meta: { title: 'access.audit.title', admin: true },
+      },
+      {
+        path: 'shares',
+        name: 'shares',
+        component: () => import('@/pages/SharesPage.vue'),
+        meta: { title: 'access.shares.title' },
       },
       {
         path: 'admin/ai',
@@ -94,6 +128,12 @@ const routes: RouteRecordRaw[] = [
         name: 'system',
         component: () => import('@/pages/admin/SystemPage.vue'),
         meta: { title: 'nav.system', admin: true },
+      },
+      {
+        path: 'admin/logs',
+        name: 'admin-logs',
+        component: () => import('@/pages/admin/LogsPage.vue'),
+        meta: { title: 'nav.logs', admin: true },
       },
       {
         path: 'admin/data',
@@ -165,6 +205,18 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, title: 'sources.public.title' },
   },
   {
+    path: '/s/:token',
+    name: 'public-share',
+    component: () => import('@/pages/PublicSharePage.vue'),
+    meta: { public: true, title: 'access.public.title' },
+  },
+  {
+    path: '/g/:token',
+    name: 'guest-login',
+    component: () => import('@/pages/GuestLoginPage.vue'),
+    meta: { public: true, title: 'access.guestLogin.title' },
+  },
+  {
     path: '/login',
     name: 'login',
     component: () => import('@/pages/LoginPage.vue'),
@@ -202,6 +254,7 @@ router.beforeEach(async (to) => {
   if (to.meta.public) return true
   try {
     const me = await queryClient.fetchQuery({ queryKey: qk.me, queryFn: api.auth.me, staleTime: 5 * 60_000 })
+    setActiveSpaceFilter(me.activeSpaceId)
     if (to.matched.some((r) => r.meta.admin) && me.role !== 'admin') return { name: 'home' }
     return true
   } catch (err) {

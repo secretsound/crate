@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -309,6 +310,7 @@ func (s *Service) Deliver(ctx context.Context, d *Destination, m Message, ref Re
 	if !d.Enabled {
 		return fmt.Errorf("destination %q is turned off", d.Name)
 	}
+	m = s.redact(ctx, m, ref)
 	var err error
 	if d.Provider == ProviderCrate {
 		err = s.NotifyUsers(ctx, d.ConfigStringList("userIds"), m, ref)
@@ -379,6 +381,8 @@ func (s *Service) NotifyUsers(ctx context.Context, userIDs []string, m Message, 
 	if err != nil {
 		return err
 	}
+	users = s.whoCanSee(ctx, users, ref)
+	m = s.redact(ctx, m, ref)
 	if len(users) == 0 {
 		return errors.New("no matching users")
 	}
@@ -536,6 +540,18 @@ func (s *Service) emailUser(ctx context.Context, to string, m Message) error {
 		return err
 	}
 	return s.Sender.SendEmail(ctx, d, []string{to}, m)
+}
+
+// EmailAddress sends m to any address through the email server marked for
+// personal emails. It errors when none is set up.
+func (s *Service) EmailAddress(ctx context.Context, to string, m Message) error {
+	return s.emailUser(ctx, to, m)
+}
+
+// CanEmail reports whether an email server is set up for personal emails.
+func (s *Service) CanEmail(ctx context.Context) bool {
+	_, err := s.userMailer(ctx)
+	return err == nil
 }
 
 // ---- web push
@@ -739,4 +755,29 @@ func (s *Service) Run(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+// redact removes the content from messages about secret documents: nobody
+// gets a preview of those in a notification, push or email.
+func (s *Service) redact(ctx context.Context, m Message, ref Ref) Message {
+	if ref.DocumentID == "" || s.st.DocumentSensitivity(ctx, ref.DocumentID) != access.Secret {
+		return m
+	}
+	m.Title, m.Body, m.Data = "A secret document changed", "Open Crate to see it.", nil
+	return m
+}
+
+// whoCanSee keeps the users who may see the document a notification is
+// about, so a teen or guest never learns about documents they cannot open.
+func (s *Service) whoCanSee(ctx context.Context, users []store.User, ref Ref) []store.User {
+	if ref.DocumentID == "" {
+		return users
+	}
+	out := users[:0:0]
+	for i := range users {
+		if s.st.UserCanSeeDocument(ctx, &users[i], ref.DocumentID) {
+			out = append(out, users[i])
+		}
+	}
+	return out
 }

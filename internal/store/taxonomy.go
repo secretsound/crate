@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/crate-docs/crate/internal/access"
 )
 
 // TagPalette is a curated, accessible set of default tag colors.
@@ -28,21 +30,22 @@ func validName(name string) (string, error) {
 
 // --- tags ---
 
-const tagSelect = `SELECT t.id, t.name, t.color, t.parent_id,
+const tagSelect = `SELECT t.id, t.name, t.color, t.parent_id, t.space_id,
 	(SELECT COUNT(*) FROM document_tags dt JOIN documents d ON d.id = dt.document_id
-	 WHERE dt.tag_id = t.id AND d.deleted_at IS NULL)
+	 WHERE dt.tag_id = t.id AND d.deleted_at IS NULL{DV})
 	FROM tags t`
 
 func scanTag(row scanner) (*Tag, error) {
 	var t Tag
-	if err := row.Scan(&t.ID, &t.Name, &t.Color, &t.ParentID, &t.DocumentCount); err != nil {
+	if err := row.Scan(&t.ID, &t.Name, &t.Color, &t.ParentID, &t.SpaceID, &t.DocumentCount); err != nil {
 		return nil, mapErr(err)
 	}
 	return &t, nil
 }
 
 func (s *Store) ListTags(ctx context.Context) ([]*Tag, error) {
-	rows, err := s.r.query(ctx, tagSelect+` ORDER BY lower(t.name)`)
+	q, args := taxQuery(ctx, tagSelect, taxTag, "t", "")
+	rows, err := s.r.query(ctx, q+` ORDER BY lower(t.name)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +62,8 @@ func (s *Store) ListTags(ctx context.Context) ([]*Tag, error) {
 }
 
 func (s *Store) GetTag(ctx context.Context, id string) (*Tag, error) {
-	return scanTag(s.r.queryRow(ctx, tagSelect+` WHERE t.id = ?`, id))
+	q, args := taxQuery(ctx, tagSelect, taxTag, "t", "t.id = ?", id)
+	return scanTag(s.r.queryRow(ctx, q, args...))
 }
 
 func (s *Store) CreateTag(ctx context.Context, name, color string, parentID *string) (*Tag, error) {
@@ -79,10 +83,14 @@ func (s *Store) CreateTag(ctx context.Context, name, color string, parentID *str
 		id, name, color, parentID, s.ts(now())); err != nil {
 		return nil, mapErr(err)
 	}
+	scopeNew(ctx, s.r, "tags", id)
 	return s.GetTag(ctx, id)
 }
 
 func (s *Store) UpdateTag(ctx context.Context, id string, name, color *string, parent Optional[string]) (*Tag, error) {
+	if err := taxEditable(ctx, s.r, "tags", taxTag, id); err != nil {
+		return nil, err
+	}
 	sets, args := []string{}, []any{}
 	if name != nil {
 		n, err := validName(*name)
@@ -137,6 +145,9 @@ func (s *Store) checkTagCycle(ctx context.Context, id, newParent string) error {
 }
 
 func (s *Store) DeleteTag(ctx context.Context, id string) error {
+	if err := taxEditable(ctx, s.r, "tags", taxTag, id); err != nil {
+		return err
+	}
 	return affected(s.r.exec(ctx, `DELETE FROM tags WHERE id = ?`, id))
 }
 
@@ -162,12 +173,23 @@ func checkEntityTable(table string) {
 }
 
 func (s *Store) entitySelect(table string) string {
-	return `SELECT e.id, e.name, (SELECT COUNT(*) FROM documents d WHERE d.` + entityFK(table) + ` = e.id AND d.deleted_at IS NULL) FROM ` + table + ` e`
+	extra := `'', `
+	if table == DocumentTypes {
+		extra = `e.default_sensitivity, `
+	}
+	return `SELECT e.id, e.name, ` + extra + `e.space_id, (SELECT COUNT(*) FROM documents d WHERE d.` + entityFK(table) + ` = e.id AND d.deleted_at IS NULL{DV}) FROM ` + table + ` e`
+}
+
+func entityKind(table string) int {
+	if table == DocumentTypes {
+		return taxKind
+	}
+	return taxCorrespondent
 }
 
 func scanEntity(row scanner) (*NamedEntity, error) {
 	var e NamedEntity
-	if err := row.Scan(&e.ID, &e.Name, &e.DocumentCount); err != nil {
+	if err := row.Scan(&e.ID, &e.Name, &e.DefaultSensitivity, &e.SpaceID, &e.DocumentCount); err != nil {
 		return nil, mapErr(err)
 	}
 	return &e, nil
@@ -175,7 +197,8 @@ func scanEntity(row scanner) (*NamedEntity, error) {
 
 func (s *Store) ListEntities(ctx context.Context, table string) ([]*NamedEntity, error) {
 	checkEntityTable(table)
-	rows, err := s.r.query(ctx, s.entitySelect(table)+` ORDER BY lower(e.name)`)
+	q, args := taxQuery(ctx, s.entitySelect(table), entityKind(table), "e", "")
+	rows, err := s.r.query(ctx, q+` ORDER BY lower(e.name)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +216,8 @@ func (s *Store) ListEntities(ctx context.Context, table string) ([]*NamedEntity,
 
 func (s *Store) GetEntity(ctx context.Context, table, id string) (*NamedEntity, error) {
 	checkEntityTable(table)
-	return scanEntity(s.r.queryRow(ctx, s.entitySelect(table)+` WHERE e.id = ?`, id))
+	q, args := taxQuery(ctx, s.entitySelect(table), entityKind(table), "e", "e.id = ?", id)
+	return scanEntity(s.r.queryRow(ctx, q, args...))
 }
 
 func (s *Store) CreateEntity(ctx context.Context, table, name string) (*NamedEntity, error) {
@@ -206,6 +230,7 @@ func (s *Store) CreateEntity(ctx context.Context, table, name string) (*NamedEnt
 	if _, err := s.r.exec(ctx, `INSERT INTO `+table+` (id, name, created_at) VALUES (?, ?, ?)`, id, name, s.ts(now())); err != nil {
 		return nil, mapErr(err)
 	}
+	scopeNew(ctx, s.r, table, id)
 	return s.GetEntity(ctx, table, id)
 }
 
@@ -215,13 +240,30 @@ func (s *Store) RenameEntity(ctx context.Context, table, id, name string) (*Name
 	if err != nil {
 		return nil, err
 	}
+	if err := taxEditable(ctx, s.r, table, entityKind(table), id); err != nil {
+		return nil, err
+	}
 	if err := affected(s.r.exec(ctx, `UPDATE `+table+` SET name = ? WHERE id = ?`, name, id)); err != nil {
 		return nil, err
 	}
 	return s.GetEntity(ctx, table, id)
 }
 
+// SetKindSensitivity sets the sensitivity new documents of a Kind start with.
+func (s *Store) SetKindSensitivity(ctx context.Context, id string, lvl access.Sensitivity) (*NamedEntity, error) {
+	if err := taxEditable(ctx, s.r, DocumentTypes, taxKind, id); err != nil {
+		return nil, err
+	}
+	if err := affected(s.r.exec(ctx, `UPDATE document_types SET default_sensitivity = ? WHERE id = ?`, string(lvl), id)); err != nil {
+		return nil, err
+	}
+	return s.GetEntity(ctx, DocumentTypes, id)
+}
+
 func (s *Store) DeleteEntity(ctx context.Context, table, id string) error {
 	checkEntityTable(table)
+	if err := taxEditable(ctx, s.r, table, entityKind(table), id); err != nil {
+		return err
+	}
 	return affected(s.r.exec(ctx, `DELETE FROM `+table+` WHERE id = ?`, id))
 }

@@ -1,4 +1,5 @@
 import { apiUrl, http } from './client'
+import { activeSpaceFilter } from './access'
 import type {
   AdminUser,
   ApiToken,
@@ -42,6 +43,9 @@ export * from './types'
 export * from './automations'
 export { sources } from './sources'
 export { ai } from './ai'
+export * from './capture'
+export * from './reliability'
+export * from './access'
 export type {
   CloudProvider,
   CloudSource,
@@ -90,7 +94,7 @@ export const users = {
 
 export const documents = {
   list: (params: DocumentListParams = {}, signal?: AbortSignal) =>
-    http.get<DocumentList>('/documents', { query: { ...params }, signal }),
+    http.get<DocumentList>('/documents', { query: { spaceId: activeSpaceFilter(), ...params }, signal }),
   get: (id: ID) => http.get<Document>(`/documents/${enc(id)}`),
   update: (id: ID, patch: DocumentPatch) => http.patch<Document>(`/documents/${enc(id)}`, patch),
   remove: (id: ID) => http.delete(`/documents/${enc(id)}`),
@@ -148,7 +152,7 @@ export const documentTypes = namedResource<DocumentType>('/document-types')
 
 export const search = {
   query: (params: SearchParams, signal?: AbortSignal) =>
-    http.get<SearchResult>('/search', { query: { ...params }, signal }),
+    http.get<SearchResult>('/search', { query: { spaceId: activeSpaceFilter(), ...params }, signal }),
 }
 
 export const stats = {

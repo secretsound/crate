@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/store"
 )
 
@@ -177,21 +178,32 @@ func (s *Server) entityRoutes(r chi.Router, prefix, table string) {
 	}))
 	r.Post(prefix, s.handle(func(w http.ResponseWriter, r *http.Request) error {
 		var body struct {
-			Name string `json:"name"`
+			Name               string `json:"name"`
+			DefaultSensitivity string `json:"defaultSensitivity"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
+			return err
+		}
+		lvl, err := kindSensitivity(table, body.DefaultSensitivity)
+		if err != nil {
 			return err
 		}
 		e, err := s.store.CreateEntity(r.Context(), table, body.Name)
 		if err != nil {
 			return err
 		}
+		if lvl != "" && lvl != access.Normal {
+			if e, err = s.store.SetKindSensitivity(r.Context(), e.ID, lvl); err != nil {
+				return err
+			}
+		}
 		writeJSON(w, http.StatusCreated, e)
 		return nil
 	}))
 	r.Patch(prefix+"/{id}", s.handle(func(w http.ResponseWriter, r *http.Request) error {
 		var body struct {
-			Name *string `json:"name"`
+			Name               *string `json:"name"`
+			DefaultSensitivity *string `json:"defaultSensitivity"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			return err
@@ -205,6 +217,16 @@ func (s *Server) entityRoutes(r chi.Router, prefix, table string) {
 			e, err = s.store.GetEntity(r.Context(), table, id)
 		} else {
 			e, err = s.store.RenameEntity(r.Context(), table, id, *body.Name)
+		}
+		if err == nil && body.DefaultSensitivity != nil {
+			lvl, lerr := kindSensitivity(table, *body.DefaultSensitivity)
+			if lerr != nil {
+				return lerr
+			}
+			e, err = s.store.SetKindSensitivity(r.Context(), id, lvl)
+			if err == nil {
+				_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "permission.kind_default", "document_type", id, map[string]string{"sensitivity": string(lvl)})
+			}
 		}
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound(label)
@@ -225,4 +247,20 @@ func (s *Server) entityRoutes(r chi.Router, prefix, table string) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}))
+}
+
+// kindSensitivity validates a Kind's default sensitivity. Only document types
+// (Kinds) carry one; "" means normal.
+func kindSensitivity(table, v string) (access.Sensitivity, error) {
+	if v == "" {
+		return access.Normal, nil
+	}
+	if table != store.DocumentTypes {
+		return "", badRequest("defaultSensitivity only applies to document types")
+	}
+	lvl, ok := access.ParseSensitivity(v)
+	if !ok {
+		return "", badRequest("defaultSensitivity must be normal, sensitive or secret")
+	}
+	return lvl, nil
 }

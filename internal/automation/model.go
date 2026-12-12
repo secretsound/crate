@@ -26,16 +26,20 @@ const (
 	TriggerProcessingFailed  = events.ProcessingFailed
 	TriggerBackupFailed      = events.BackupFailed
 	TriggerStorageLow        = events.StorageLow
+	TriggerGapDetected       = events.GapDetected
+	TriggerRetentionDue      = events.RetentionDue
+	TriggerIntegrityFailed   = events.IntegrityFailed
 )
 
 // TriggerTypes lists all trigger types in UI order.
 var TriggerTypes = []string{
 	TriggerDocumentAdded, TriggerDocumentProcessed, TriggerDocumentUpdated, TriggerDocumentTagged, TriggerDocumentMoved,
 	TriggerFieldChanged, TriggerDateReached, TriggerSchedule, TriggerProcessingFailed, TriggerBackupFailed, TriggerStorageLow,
+	TriggerIntegrityFailed, TriggerGapDetected, TriggerRetentionDue,
 }
 
 // Sources a document can arrive from (document.added filter).
-var Sources = []string{events.SourceUpload, events.SourceEmail, events.SourceConsume, events.SourceCloud, events.SourceWebDAV, events.SourceAPI}
+var Sources = []string{events.SourceUpload, events.SourceEmail, events.SourceConsume, events.SourceCloud, events.SourceWebDAV, events.SourceAPI, "scanner", "telegram", "clip"}
 
 // Schedule modes.
 const (
@@ -70,7 +74,7 @@ type Trigger struct {
 // DocumentScoped reports whether runs of this trigger concern one document.
 func (t Trigger) DocumentScoped() bool {
 	switch t.Type {
-	case TriggerBackupFailed, TriggerStorageLow:
+	case TriggerBackupFailed, TriggerStorageLow, TriggerIntegrityFailed, TriggerGapDetected:
 		return false
 	case TriggerSchedule:
 		return t.Mode == ModeEach

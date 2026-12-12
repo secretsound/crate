@@ -62,6 +62,8 @@ type Processor struct {
 	log     *slog.Logger
 	opts    Options
 	hooks   Hooks
+	// backends connect the optional OCR engines (vision model, remote).
+	backends OCRBackends
 }
 
 // SetHooks installs processing hooks. Call before the queue runs.
@@ -70,6 +72,9 @@ func (p *Processor) SetHooks(h Hooks) { p.hooks = h }
 func New(s *store.Store, st storage.Storage, b *events.Broker, tools Tools, log *slog.Logger, opts Options) *Processor {
 	if opts.ThumbWidth <= 0 {
 		opts.ThumbWidth = 400
+		if opts.LowResource {
+			opts.ThumbWidth = 240 // smaller thumbnails: less CPU, memory and disk
+		}
 	}
 	if opts.OCRLanguages == "" {
 		opts.OCRLanguages = "eng"
@@ -87,6 +92,7 @@ const (
 	kindPDF
 	kindImage
 	kindText
+	kindAudio // voice memos, transcribed when an endpoint is configured
 )
 
 func kindOf(mime string) kind {
@@ -95,6 +101,8 @@ func kindOf(mime string) kind {
 		return kindPDF
 	case strings.HasPrefix(mime, "image/"):
 		return kindImage
+	case IsAudioMIME(mime):
+		return kindAudio
 	case strings.HasPrefix(mime, "text/"), mime == "application/json", mime == "application/xml":
 		return kindText
 	}
@@ -192,6 +200,9 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 	if conv.note != "" {
 		plog("info", "convert", conv.note)
 	}
+	if conv.kind == kindAudio {
+		p.transcribeMemo(ctx, log, doc, src, work, plog, &conv)
+	}
 	if conv.pdf == "" && doc.VersionKey != nil && conv.kind == kindPDF {
 		// Use a copy of the edited version as the archive when OCR is off
 		// or unavailable; PutFile moves files and src may be the stored one.
@@ -209,6 +220,8 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 	case kindPDF:
 		res.Content = p.pdfText(ctx, log, src)
 		res.PageCount = p.pdfPageCount(ctx, src)
+	case kindAudio:
+		res.Content = conv.text
 	case kindText:
 		res.Content = readTextFile(src)
 		one := 1
@@ -227,7 +240,7 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 	if k == kindPDF || k == kindImage {
 		progress(events.StageOCR, 30)
 		ocr := p.loadOCRSettings(ctx)
-		archive, text := p.ocr(ctx, log, src, k, ocr, work)
+		archive, text, ocrOverride := p.routeOCR(ctx, log, doc.ExcludeFromAI, src, k, ocr, work, plog)
 		if archive != "" {
 			if conv.pdf != "" {
 				conv.pdf = "" // OCR output supersedes the plain conversion
@@ -247,10 +260,10 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 					res.PageCount = p.pdfPageCount(ctx, local)
 				}
 			}
-		} else if ocr.Mode != "off" && !p.tools.OCRAvailable() {
+		} else if ocr.Mode != "off" && !p.tools.OCRAvailable() && text == "" {
 			plog("info", events.StageOCR, "OCR skipped: ocrmypdf is not installed")
 		}
-		if text != "" && strings.TrimSpace(res.Content) == "" {
+		if text != "" && (ocrOverride || strings.TrimSpace(res.Content) == "") {
 			res.Content = text
 		}
 	}

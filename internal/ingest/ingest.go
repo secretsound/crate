@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/jobs"
 	"github.com/crate-docs/crate/internal/pipeline"
@@ -107,6 +108,16 @@ type Options struct {
 	DocumentTypeID  *string
 	Notes           string
 	PaymentInfo     json.RawMessage
+	// EntityIDs are the entities the document is about.
+	EntityIDs []string
+	// Location is where the paper copy is kept; SourceURL is the web page a
+	// clipped document came from.
+	Location  string
+	SourceURL string
+	// SpaceID puts the document in a space; empty uses the caller's default
+	// space (see store.defaultAccess). Sensitivity "" uses the Kind default.
+	SpaceID     *string
+	Sensitivity access.Sensitivity
 	// SkipExpand stores containers such as .eml files as-is.
 	SkipExpand bool
 	// SkipPreStage queues the pipeline directly, bypassing the pre-stage
@@ -197,6 +208,7 @@ func (s *Service) Ingest(ctx context.Context, sp *Spooled, opts Options) (*store
 	if source == "" {
 		source = "upload"
 	}
+	s.applySourceDefaults(ctx, &opts)
 	doc := &store.Document{
 		Title:            title,
 		OriginalFilename: sp.Filename,
@@ -213,6 +225,10 @@ func (s *Service) Ingest(ctx context.Context, sp *Spooled, opts Options) (*store
 		Source:           source,
 		SourceDetail:     opts.SourceDetail,
 		PaymentInfo:      opts.PaymentInfo,
+		Location:         opts.Location,
+		SourceURL:        opts.SourceURL,
+		SpaceID:          opts.SpaceID,
+		Sensitivity:      opts.Sensitivity,
 	}
 	err := s.store.CreateDocument(ctx, doc)
 	if errors.Is(err, store.ErrInvalidRef) && (doc.FolderID != nil || doc.CorrespondentID != nil || doc.DocumentTypeID != nil) {
@@ -231,6 +247,22 @@ func (s *Service) Ingest(ctx context.Context, sp *Spooled, opts Options) (*store
 			s.log.Warn("could not assign tags on ingest", "document", doc.ID, "err", err)
 		} else {
 			doc.TagIDs = append([]string(nil), tags...)
+		}
+	}
+	if len(opts.EntityIDs) > 0 {
+		ents := opts.EntityIDs
+		if err := s.store.UpdateDocument(ctx, doc.ID, store.DocumentPatch{Org: store.OrgPatch{PersonIDs: store.Optional[[]string]{Set: true, Value: &ents}}}); err != nil {
+			s.log.Warn("could not assign entities on ingest", "document", doc.ID, "err", err)
+		} else {
+			doc.EntityIDs = append([]string(nil), ents...)
+			doc.PersonIDs = doc.EntityIDs
+		}
+	}
+	if s.autoASN(ctx) {
+		if n, err := s.store.AssignNextASN(ctx, doc.ID); err != nil {
+			s.log.Warn("could not assign archive serial number", "document", doc.ID, "err", err)
+		} else {
+			doc.ASN = &n
 		}
 	}
 	s.mu.Lock()
@@ -358,6 +390,11 @@ var extraTypes = map[string]string{
 	".rtf":  "application/rtf",
 	".html": "text/html",
 	".htm":  "text/html",
+	".m4a":  "audio/mp4",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".oga":  "audio/ogg",
 }
 
 // DetectMime combines content sniffing with the file extension. Sniffing
@@ -375,6 +412,11 @@ func DetectMime(head []byte, filename string) string {
 	switch sniffed {
 	case "application/octet-stream", "text/plain", "application/zip", "text/xml", "application/xml":
 		return byExt
+	case "video/mp4", "audio/mpeg", "audio/wave", "audio/aiff", "application/ogg", "video/webm":
+		// Voice memo containers are sniffed as video or under another name.
+		if strings.HasPrefix(byExt, "audio/") {
+			return byExt
+		}
 	}
 	return sniffed
 }
@@ -384,4 +426,64 @@ func stripParams(t string) string {
 		t = t[:i]
 	}
 	return strings.TrimSpace(t)
+}
+
+// SettingAutoASN is the setting that gives every new document the next free
+// archive serial number.
+const SettingAutoASN = "autoAssignAsn"
+
+func (s *Service) autoASN(ctx context.Context) bool {
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return false
+	}
+	var on bool
+	if raw, ok := settings[SettingAutoASN]; ok {
+		_ = json.Unmarshal(raw, &on)
+	}
+	return on
+}
+
+// SettingSourceDefaults maps a source ("consume", "webdav", "ftp", ...) to
+// the owner and space its documents get when the source does not name its
+// own: {"consume": {"ownerId": "...", "spaceId": "..."}}.
+const SettingSourceDefaults = "sourceDefaults"
+
+// SourceDefault is one entry of SettingSourceDefaults.
+type SourceDefault struct {
+	OwnerID string `json:"ownerId,omitempty"`
+	SpaceID string `json:"spaceId,omitempty"`
+}
+
+// applySourceDefaults fills the owner and space of documents that arrive
+// without a signed-in user (consume folder, FTP, WebDAV, scanners, ...).
+// Requests with a Viewer in the context (uploads, API) already carry theirs.
+func (s *Service) applySourceDefaults(ctx context.Context, opts *Options) {
+	if access.FromContext(ctx) != nil || (opts.OwnerID != nil && opts.SpaceID != nil) {
+		return
+	}
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return
+	}
+	raw, ok := settings[SettingSourceDefaults]
+	if !ok {
+		return
+	}
+	var m map[string]SourceDefault
+	if json.Unmarshal(raw, &m) != nil {
+		return
+	}
+	d, ok := m[opts.Source]
+	if !ok {
+		return
+	}
+	if opts.OwnerID == nil && d.OwnerID != "" {
+		id := d.OwnerID
+		opts.OwnerID = &id
+	}
+	if opts.SpaceID == nil && d.SpaceID != "" {
+		id := d.SpaceID
+		opts.SpaceID = &id
+	}
 }

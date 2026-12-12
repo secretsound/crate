@@ -6,6 +6,7 @@ import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import PasswordSection from '@/components/settings/PasswordSection.vue'
+import PasskeysSection from '@/components/settings/PasskeysSection.vue'
 import { useMe } from '@/queries'
 import { ACCENTS, ACCENT_SWATCH } from '@/lib/palette'
 import { formatDate } from '@/lib/format'
@@ -124,6 +125,7 @@ const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
       </section>
 
       <PasswordSection />
+      <PasskeysSection />
     </div>
   </div>
 </template>

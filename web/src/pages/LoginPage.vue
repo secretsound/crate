@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertCircle } from '@lucide/vue'
+import { AlertCircle, Fingerprint } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,6 +10,7 @@ import Label from '@/components/ui/Label.vue'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
 import { queryClient, qk } from '@/queries'
 import { errorMessage } from '@/lib/notify'
+import { getPasskey, supportsPasskeys } from '@/lib/webauthn'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -40,6 +41,27 @@ async function submit() {
     busy.value = false
   }
 }
+
+const passkeyOk = supportsPasskeys()
+const passkeyBusy = ref(false)
+
+async function signInWithPasskey() {
+  passkeyBusy.value = true
+  error.value = ''
+  try {
+    const begin = await api.passkeys.loginBegin()
+    const credential = await getPasskey(begin.options)
+    const user = await api.passkeys.loginFinish(begin.session, credential)
+    queryClient.setQueryData(qk.me, user)
+    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') ? route.query.redirect : '/'
+    await router.replace(redirect)
+  } catch (err) {
+    // A dismissed browser prompt is not an error worth shouting about.
+    if (!(err instanceof DOMException && err.name === 'NotAllowedError')) error.value = errorMessage(err)
+  } finally {
+    passkeyBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -62,6 +84,9 @@ async function submit() {
         <Input id="password" v-model="password" type="password" autocomplete="current-password" required class="h-10" :invalid="!!error" />
       </div>
       <Button type="submit" size="lg" class="mt-1 w-full" :loading="busy" :disabled="!username || !password">{{ t('auth.signIn') }}</Button>
+      <Button v-if="passkeyOk" type="button" variant="outline" size="lg" class="w-full" :loading="passkeyBusy" data-testid="passkey-login" @click="signInWithPasskey">
+        <Fingerprint /> {{ t('access.passkeys.signIn') }}
+      </Button>
     </form>
   </AuthLayout>
 </template>

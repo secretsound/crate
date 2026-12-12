@@ -55,6 +55,10 @@ type Deps struct {
 	AI *ai.Service
 	// MCP is the streamable HTTP handler mounted at /mcp.
 	MCP http.Handler
+
+	// Reliability serves backups, integrity checks, logs, metrics and the
+	// reverse proxy handling. Nil answers 503 on those routes.
+	Reliability *Reliability
 }
 
 // Server holds handler state.
@@ -78,6 +82,7 @@ type Server struct {
 	sources    *Sources
 	ai         *ai.Service
 	mcp        http.Handler
+	rel        *Reliability
 }
 
 func New(d Deps) *Server {
@@ -101,12 +106,17 @@ func New(d Deps) *Server {
 		sources:    d.Sources,
 		ai:         d.AI,
 		mcp:        d.MCP,
+		rel:        d.Reliability,
 	}
 }
 
 // Handler returns the root HTTP handler.
 func (s *Server) Handler() http.Handler {
 	root := chi.NewRouter()
+	if s.rel != nil && s.rel.Proxy != nil {
+		// First: forwarded headers from untrusted peers are removed before anything reads them.
+		root.Use(s.rel.Proxy.Middleware)
+	}
 	root.Use(s.logRequests, securityHeaders)
 	root.Get("/healthz", s.healthz)
 
@@ -122,6 +132,8 @@ func (s *Server) Handler() http.Handler {
 	if s.mcp != nil {
 		app.Mount("/mcp", s.mcp)
 	}
+	s.mountCalendarFeed(app)
+	s.mountMetrics(app)
 	app.Handle("/*", s.spa)
 
 	if s.cfg.BasePath == "" {
@@ -147,8 +159,15 @@ func (s *Server) apiRoutes(r chi.Router) {
 	// Public endpoints.
 	r.Get("/setup/status", s.handle(s.setupStatus))
 	r.Post("/setup", s.handle(s.setup))
+	s.reliabilityPublicRoutes(r)
 	r.Post("/auth/login", s.handle(s.login))
 	s.mountPublicSources(r)
+	r.Group(func(r chi.Router) {
+		r.Use(publicClient)
+		s.mountPublicShares(r)
+		s.mountPublicGuests(r)
+		s.mountPublicPasskeys(r)
+	})
 
 	// Authenticated endpoints.
 	r.Group(func(r chi.Router) {
@@ -204,6 +223,9 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Get("/system/status", s.handle(s.systemStatus))
 		s.automationRoutes(r)
 		s.mountSourceRoutes(r)
+		s.captureRoutes(r)
+		s.smartRoutes(r)
+		s.accessRoutes(r)
 
 		r.Group(func(r chi.Router) {
 			r.Use(requireAdmin)
@@ -219,6 +241,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 			r.Post("/users", s.handle(s.createUser))
 			r.Patch("/users/{id}", s.handle(s.patchUser))
 			r.Post("/users/{id}/password", s.handle(s.resetUserPassword))
+			s.reliabilityAdminRoutes(r)
 		})
 	})
 }

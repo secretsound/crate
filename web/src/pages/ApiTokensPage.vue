@@ -3,6 +3,7 @@ import { Check, Copy, Plug } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
+import ClipperHelpCard from '@/components/capture/ClipperHelpCard.vue'
 import TokensPanel from '@/components/tokens/TokensPanel.vue'
 import Button from '@/components/ui/Button.vue'
 import { BASE_PATH } from '@/lib/base'
@@ -55,6 +56,8 @@ async function copy(text: string) {
         <pre class="mt-3 overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed">{{ config }}</pre>
         <p class="mt-3 text-xs text-muted-foreground">{{ t('tokens.mcpScopeNote') }}</p>
       </section>
+
+      <ClipperHelpCard />
     </div>
   </div>
 </template>

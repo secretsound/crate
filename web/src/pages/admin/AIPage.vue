@@ -5,6 +5,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ai, type AIConfig, type AIMatching, type AIRole } from '@/api/ai'
 import ActivityCard from '@/components/ai/ActivityCard.vue'
+import OcrRoutingCard from '@/components/ai/OcrRoutingCard.vue'
+import VoiceMemoCard from '@/components/ai/VoiceMemoCard.vue'
 import MatchingCard from '@/components/ai/MatchingCard.vue'
 import ModelRoleCard, { type RoleForm } from '@/components/ai/ModelRoleCard.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -146,6 +148,8 @@ async function save() {
       </section>
 
       <MatchingCard v-model="form.matching" />
+      <OcrRoutingCard />
+      <VoiceMemoCard />
 
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="submit" :loading="busy">{{ t('common.save') }}</Button>

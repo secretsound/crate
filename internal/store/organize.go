@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/crate-docs/crate/internal/access"
 )
 
 // OrgFilter holds document list filters for organization features.
@@ -19,6 +21,8 @@ type OrgFilter struct {
 	HideSuperseded    bool
 	Duplicates        bool // flagged as possible duplicate
 	Fields            []FieldFilter
+	Location          string // physical location, exact (case-insensitive)
+	PaperStatus       string // effective paper status: shred_ok, keep_original, unknown
 }
 
 func (s *Store) applyOrgFilter(ctx context.Context, w *where, f OrgFilter) error {
@@ -48,6 +52,7 @@ func (s *Store) applyOrgFilter(ctx context.Context, w *where, f OrgFilter) error
 	if f.Duplicates {
 		w.add("d.possible_duplicate_of IS NOT NULL")
 	}
+	s.applyCaptureFilter(w, f)
 	if len(f.Fields) > 0 {
 		idx, err := s.fieldIndex(ctx)
 		if err != nil {
@@ -77,6 +82,9 @@ type OrgPatch struct {
 	PersonIDs         Optional[[]string]
 	NeedsReview       Optional[bool]
 	Fields            map[string]json.RawMessage // field ID or key -> value (null clears)
+	Location          Optional[string]
+	PaperStatus       Optional[string]
+	SourceURL         Optional[string]
 }
 
 func applyOrgPatch(ctx context.Context, r runner, id string, p OrgPatch) error {
@@ -87,6 +95,10 @@ func applyOrgPatch(ctx context.Context, r runner, id string, p OrgPatch) error {
 	if p.NeedsReview.Set {
 		v := p.NeedsReview.Value != nil && *p.NeedsReview.Value
 		sets, args = append(sets, "needs_review = ?"), append(args, v)
+	}
+	var err error
+	if sets, args, err = capturePatchSets(ctx, r, p, sets, args); err != nil {
+		return err
 	}
 	if len(sets) > 0 {
 		args = append(args, id)
@@ -131,6 +143,9 @@ func setDocumentPeople(ctx context.Context, r runner, docID string, ids []string
 func (s *Store) loadOrganize(ctx context.Context, docs []*Document) error {
 	if len(docs) == 0 {
 		return nil
+	}
+	if err := s.loadCapture(ctx, docs); err != nil {
+		return err
 	}
 	byID := make(map[string]*Document, len(docs))
 	ids := make([]any, 0, len(docs))
@@ -249,7 +264,8 @@ func (s *Store) GetDocumentsByIDs(ctx context.Context, ids []string) ([]*Documen
 	if len(ids) == 0 {
 		return []*Document{}, nil
 	}
-	rows, err := s.r.query(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id IN (`+placeholders(len(ids))+`)`, toAny(ids)...)
+	vis := access.FromContext(ctx).DocView("d")
+	rows, err := s.r.query(ctx, `SELECT `+docCols+` FROM documents d WHERE `+vis.SQL+` AND d.id IN (`+placeholders(len(ids))+`)`, append(vis.Args, toAny(ids)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +290,9 @@ func (s *Store) SetNeedsReview(ctx context.Context, ids []string, v bool) (int, 
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	res, err := s.r.exec(ctx, `UPDATE documents SET needs_review = ?, updated_at = ? WHERE id IN (`+placeholders(len(ids))+`)`,
-		append([]any{v, s.ts(now())}, toAny(ids)...)...)
+	edit := access.FromContext(ctx).DocEdit("documents")
+	res, err := s.r.exec(ctx, `UPDATE documents SET needs_review = ?, updated_at = ? WHERE `+edit.SQL+` AND id IN (`+placeholders(len(ids))+`)`,
+		append(append([]any{v, s.ts(now())}, edit.Args...), toAny(ids)...)...)
 	if err != nil {
 		return 0, err
 	}
@@ -309,6 +326,7 @@ type Person struct {
 	Relationship  string    `json:"relationship"`
 	DocumentCount int       `json:"documentCount"`
 	CreatedAt     time.Time `json:"createdAt"`
+	SpaceID       *string   `json:"spaceId"`
 }
 
 // Entity is the preferred name for Person.
@@ -319,14 +337,14 @@ type PersonPatch struct {
 	Name, Type, Color, Relationship *string
 }
 
-const personSelect = `SELECT p.id, p.name, p.type, p.color, p.relationship, p.created_at,
-	(SELECT COUNT(*) FROM document_people dp JOIN documents d ON d.id = dp.document_id WHERE dp.person_id = p.id AND d.deleted_at IS NULL)
+const personSelect = `SELECT p.id, p.name, p.type, p.color, p.relationship, p.created_at, p.space_id,
+	(SELECT COUNT(*) FROM document_people dp JOIN documents d ON d.id = dp.document_id WHERE dp.person_id = p.id AND d.deleted_at IS NULL{DV})
 	FROM people p`
 
 func scanPerson(row scanner) (*Person, error) {
 	var p Person
 	var ct nullTime
-	if err := row.Scan(&p.ID, &p.Name, &p.Type, &p.Color, &p.Relationship, &ct, &p.DocumentCount); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.Type, &p.Color, &p.Relationship, &ct, &p.SpaceID, &p.DocumentCount); err != nil {
 		return nil, mapErr(err)
 	}
 	p.CreatedAt = ct.Time
@@ -334,7 +352,8 @@ func scanPerson(row scanner) (*Person, error) {
 }
 
 func (s *Store) ListPeople(ctx context.Context) ([]*Person, error) {
-	rows, err := s.r.query(ctx, personSelect+` ORDER BY lower(p.name)`)
+	q, qargs := taxQuery(ctx, personSelect, taxPerson, "p", "")
+	rows, err := s.r.query(ctx, q+` ORDER BY lower(p.name)`, qargs...)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +370,8 @@ func (s *Store) ListPeople(ctx context.Context) ([]*Person, error) {
 }
 
 func (s *Store) GetPerson(ctx context.Context, id string) (*Person, error) {
-	return scanPerson(s.r.queryRow(ctx, personSelect+` WHERE p.id = ?`, id))
+	q, qargs := taxQuery(ctx, personSelect, taxPerson, "p", "p.id = ?", id)
+	return scanPerson(s.r.queryRow(ctx, q, qargs...))
 }
 
 func (s *Store) CreatePerson(ctx context.Context, p *Person) (*Person, error) {
@@ -377,10 +397,14 @@ func (s *Store) CreatePerson(ctx context.Context, p *Person) (*Person, error) {
 		p.ID, name, typ, p.Color, strings.TrimSpace(p.Relationship), s.ts(now())); err != nil {
 		return nil, mapErr(err)
 	}
+	scopeNew(ctx, s.r, "people", p.ID)
 	return s.GetPerson(ctx, p.ID)
 }
 
 func (s *Store) UpdatePerson(ctx context.Context, id string, p PersonPatch) (*Person, error) {
+	if err := taxEditable(ctx, s.r, "people", taxPerson, id); err != nil {
+		return nil, err
+	}
 	sets, args := []string{}, []any{}
 	if p.Name != nil {
 		n, err := validName(*p.Name)
@@ -415,6 +439,9 @@ func (s *Store) UpdatePerson(ctx context.Context, id string, p PersonPatch) (*Pe
 }
 
 func (s *Store) DeletePerson(ctx context.Context, id string) error {
+	if err := taxEditable(ctx, s.r, "people", taxPerson, id); err != nil {
+		return err
+	}
 	return affected(s.r.exec(ctx, `DELETE FROM people WHERE id = ?`, id))
 }
 

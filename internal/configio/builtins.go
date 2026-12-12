@@ -202,7 +202,8 @@ func importFolders(st *store.Store) func(context.Context, json.RawMessage, *Impo
 		}
 		byPath := map[string]string{}
 		for _, f := range existing {
-			byPath[norm(f.Path)] = f.ID
+			// Folder paths are stored with a leading slash; imported ones are built without.
+			byPath[norm(strings.TrimPrefix(f.Path, "/"))] = f.ID
 		}
 		for _, p := range in {
 			var parent *string

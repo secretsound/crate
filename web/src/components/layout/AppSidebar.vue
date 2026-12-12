@@ -20,6 +20,7 @@ import LogoMark from '@/components/brand/LogoMark.vue'
 import Tip from '@/components/ui/Tip.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import NavItem from './NavItem.vue'
+import SpaceSwitcher from './SpaceSwitcher.vue'
 import FolderTreeItem from './FolderTreeItem.vue'
 import { useFolders, useSavedViews, useStats } from '@/queries'
 import { buildFolderTree, folderAncestors } from '@/lib/folder-tree'
@@ -91,6 +92,8 @@ watch(
         </button>
       </Tip>
     </div>
+
+    <div class="shrink-0 px-2 pb-2"><SpaceSwitcher :collapsed="collapsed" /></div>
 
     <nav class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3 scrollbar-thin">
       <div class="flex flex-col gap-0.5">

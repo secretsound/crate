@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ArrowRight, Check, FileText, HardDrive, Inbox, Link2, Loader, Mail, PinOff, Shield, Smartphone, Upload, FolderPlus, X } from '@lucide/vue'
-import { computed } from 'vue'
+import { ArrowRight, Check, FileText, HardDrive, Inbox, Link2, Loader, Mail, PinOff, Shield, Smartphone, Sprout, Upload, FolderPlus, X } from '@lucide/vue'
+import { computed, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Button from '@/components/ui/Button.vue'
@@ -8,6 +8,12 @@ import Badge from '@/components/ui/Badge.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Tip from '@/components/ui/Tip.vue'
+import HomeGapsCard from '@/components/smart/HomeGapsCard.vue'
+import HomeWarnings from '@/components/system/HomeWarnings.vue'
+import { useSystemHealth } from '@/queries/reliability'
+import HomeYearCard from '@/components/smart/HomeYearCard.vue'
+import StarterPackDialog from '@/components/smart/StarterPackDialog.vue'
+import { useStarterPacks } from '@/queries/smart'
 import DocumentCard from '@/components/documents/DocumentCard.vue'
 import { useDocLookups } from '@/components/documents/useDocLookups'
 import { useDocumentList, useMe, useSavedViews, useSourcesStatus, useStats } from '@/queries'
@@ -25,7 +31,10 @@ const me = useMe()
 const isAdmin = computed(() => me.data.value?.role === 'admin')
 const sourceStatus = useSourcesStatus(isAdmin)
 const stats = useStats()
+const health = useSystemHealth(isAdmin)
 const prefs = usePreferences()
+const packsOpen = ref(false)
+const packs = useStarterPacks(isAdmin)
 const ui = useUi()
 const look = useDocLookups()
 const recent = useDocumentList(() => ({ sort: '-createdAt', limit: 12 }))
@@ -53,7 +62,17 @@ const statCards = computed(() => {
 
 const installDone = computed(() => isStandalone.value || prefs.installDismissed)
 
-const checklist = computed(() => {
+interface CheckItem {
+  id: string
+  icon: Component
+  title: string
+  hint: string
+  done: boolean
+  soon?: boolean
+  action?: () => void
+}
+
+const checklist = computed<CheckItem[]>(() => {
   const s = stats.data.value
   return [
     { id: 'upload', icon: Upload, title: t('home.checkUpload'), hint: t('home.checkUploadHint'), done: !!s && s.documents > 0, action: () => ui.openFilePicker() },
@@ -61,7 +80,12 @@ const checklist = computed(() => {
     { id: 'install', icon: Smartphone, title: t('home.checkInstall'), hint: t('home.checkInstallHint'), done: installDone.value, action: install },
     { id: 'email', icon: Mail, title: t('home.checkEmail'), hint: t('home.checkEmailHint'), done: (sourceStatus.data.value?.email.accounts ?? 0) > 0, action: () => router.push('/settings/sources?tab=email') },
     { id: 'request', icon: Link2, title: t('home.checkRequest'), hint: t('home.checkRequestHint'), done: (sourceStatus.data.value?.fileRequests.active ?? 0) > 0, action: () => router.push('/settings/sources?tab=requests') },
-    { id: 'backup', icon: Shield, title: t('home.checkBackup'), hint: t('home.checkBackupHint'), done: false, soon: true },
+    ...(isAdmin.value
+      ? [{ id: 'starter', icon: Sprout, title: t('smart.packs.checkTitle'), hint: t('smart.packs.checkHint'), done: (packs.data.value?.applied.length ?? 0) > 0, action: () => (packsOpen.value = true) }]
+      : []),
+    ...(isAdmin.value
+      ? [{ id: 'backup', icon: Shield, title: t('home.checkBackup'), hint: t('home.checkBackupHint'), done: !!health.data.value?.backup?.lastSuccess, action: () => router.push('/admin/data') }]
+      : []),
   ]
 })
 const actionable = computed(() => checklist.value.filter((c) => !c.soon))
@@ -89,6 +113,8 @@ const isEmpty = computed(() => stats.isSuccess.value && stats.data.value?.docume
       </h1>
       <p class="mt-1 text-sm text-muted-foreground">{{ t('home.subtitle') }}</p>
     </header>
+
+    <HomeWarnings v-if="isAdmin" />
 
     <section class="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4" :aria-label="t('home.subtitle')">
       <RouterLink
@@ -184,6 +210,10 @@ const isEmpty = computed(() => stats.isSuccess.value && stats.data.value?.docume
             {{ t('home.reviewInbox') }} <ArrowRight class="size-3.5" />
           </Button>
         </section>
+
+        <StarterPackDialog v-if="isAdmin" v-model:open="packsOpen" />
+        <HomeYearCard />
+        <HomeGapsCard />
 
         <section v-if="showChecklist" class="rounded-xl border border-border bg-card shadow-xs" aria-labelledby="checklist-title">
           <div class="flex items-start justify-between gap-2 p-4 pb-3">

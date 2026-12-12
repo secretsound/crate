@@ -11,6 +11,8 @@
 //	folder:Taxes            folder name (or /path) including subfolders
 //	after:2025-01-01        document date on or after (YYYY, YYYY-MM or YYYY-MM-DD)
 //	before:2025-12-31       document date on or before
+//	location:"Box 3"        where the paper copy is kept
+//	paper:shred             paper status: shred, keep or unknown
 package search
 
 import (
@@ -30,6 +32,8 @@ type Query struct {
 	Folder   string
 	After    string // YYYY-MM-DD, inclusive
 	Before   string // YYYY-MM-DD, inclusive
+	Location string // physical location, e.g. location:"Box 3"
+	Paper    string // shred_ok, keep_original or unknown
 }
 
 // HasText reports whether the query contains free text to match.
@@ -74,6 +78,14 @@ func (q *Query) applyFilter(key, value string) bool {
 		q.Type = value
 	case "folder":
 		q.Folder = value
+	case "location", "loc":
+		q.Location = value
+	case "paper":
+		p := NormalizePaper(value)
+		if p == "" {
+			return false
+		}
+		q.Paper = p
 	case "after":
 		d, ok := normalizeDate(value, false)
 		if !ok {
@@ -188,4 +200,18 @@ func Words(s string) []string {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	return f
+}
+
+// NormalizePaper maps user-typed paper statuses (shred, keep, unknown and
+// their stored forms) to shred_ok, keep_original or unknown; "" if unknown.
+func NormalizePaper(v string) string {
+	switch strings.ToLower(strings.NewReplacer("-", "_", " ", "_").Replace(strings.TrimSpace(v))) {
+	case "shred", "shred_ok", "shredok", "ok":
+		return "shred_ok"
+	case "keep", "keep_original", "original", "keeporiginal":
+		return "keep_original"
+	case "unknown", "unset":
+		return "unknown"
+	}
+	return ""
 }

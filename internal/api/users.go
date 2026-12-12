@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/auth"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -28,6 +29,7 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) error {
 		DisplayName *string `json:"displayName"`
 		Email       *string `json:"email"`
 		Role        *string `json:"role"`
+		FamilyRole  *string `json:"familyRole"`
 		Disabled    *bool   `json:"disabled"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
@@ -55,6 +57,13 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		p.Role = &role
 	}
+	if body.FamilyRole != nil {
+		role, ok := access.ParseRole(*body.FamilyRole)
+		if !ok {
+			return badRequest("role must be owner, adult, teen or guest")
+		}
+		p.FamilyRole = &role
+	}
 	if body.Disabled != nil {
 		if *body.Disabled && id == userFrom(r.Context()).ID {
 			return badRequest("you cannot disable your own account")
@@ -76,7 +85,10 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "user.update", "user", u.ID, map[string]string{"username": u.Username})
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "user.update", "user", u.ID, map[string]string{"username": u.Username, "familyRole": string(u.FamilyRole)})
+	if body.FamilyRole != nil {
+		_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "permission.role", "user", u.ID, map[string]string{"username": u.Username, "role": string(u.FamilyRole)})
+	}
 	writeJSON(w, http.StatusOK, toAdminUser(*u))
 	return nil
 }

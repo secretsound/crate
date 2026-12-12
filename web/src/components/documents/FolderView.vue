@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useIntersectionObserver } from '@vueuse/core'
-import { FolderOpen, FolderPlus, Pencil, Trash2, Upload } from '@lucide/vue'
+import { FolderOpen, FolderPlus, Link2, Pencil, Trash2, Upload } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -18,6 +18,7 @@ import { useDocLookups } from './useDocLookups'
 import type { Selection } from '@/composables/useSelection'
 import { useDocumentMenu } from '@/composables/useDocumentMenu'
 import { deleteFolder, renameFolder } from '@/composables/useFolderActions'
+import { useAccessUi } from '@/stores/access'
 import { useUi } from '@/stores/ui'
 import { startDocumentDrag } from '@/lib/dnd'
 import { formatBytes, formatDate } from '@/lib/format'
@@ -41,6 +42,7 @@ const emit = defineEmits<{ loadMore: [] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
 const ui = useUi()
+const accessUi = useAccessUi()
 const look = useDocLookups()
 const { actionsFor } = useDocumentMenu()
 
@@ -91,6 +93,7 @@ const menuItems = computed<MenuAction[]>(() => {
       { id: 'open', label: t('actions.open'), icon: FolderOpen, onSelect: () => void router.push(`/folders/${f.id}`) },
       { id: 'rename', label: t('actions.rename'), icon: Pencil, onSelect: () => (renaming.value = f) },
       { id: 'sub', label: t('actions.newSubfolder'), icon: FolderPlus, onSelect: () => ui.requestNewFolder(f.id) },
+      { id: 'share', label: t('access.share.action'), icon: Link2, onSelect: () => accessUi.openShare({ kind: 'folder', folderId: f.id, title: f.name }) },
       {
         id: 'delete',
         label: t('actions.deleteFolder'),

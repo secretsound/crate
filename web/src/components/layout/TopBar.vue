@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Search, Upload } from '@lucide/vue'
-import { ref, watch } from 'vue'
+import { ScanLine, Search, Upload } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import Button from '@/components/ui/Button.vue'
@@ -13,12 +13,15 @@ import UserMenu from './UserMenu.vue'
 import { useUi } from '@/stores/ui'
 import { useIsMobile } from '@/composables/useBreakpoints'
 import { modKey } from '@/lib/utils'
+import { useScanners } from '@/queries/capture'
 
 const { t } = useI18n()
 const ui = useUi()
 const route = useRoute()
 const router = useRouter()
 const isMobile = useIsMobile()
+const scanners = useScanners()
+const canScan = computed(() => (scanners.data.value ?? []).some((s) => s.profiles.length > 0))
 
 const q = ref('')
 const input = ref<HTMLInputElement>()
@@ -75,6 +78,12 @@ function submit() {
       <Tip v-if="isMobile" :content="t('nav.search')">
         <Button variant="ghost" size="icon" :aria-label="t('nav.search')" @click="router.push('/search')">
           <Search class="size-[18px]" />
+        </Button>
+      </Tip>
+      <Tip v-if="!isMobile && canScan" :content="t('capture.scan.menu')">
+        <Button variant="outline" size="sm" data-testid="topbar-scan" @click="ui.networkScanOpen = true">
+          <ScanLine />
+          {{ t('capture.scan.menuShort') }}
         </Button>
       </Tip>
       <Tip v-if="!isMobile" :content="t('actions.upload')" shortcut="U">

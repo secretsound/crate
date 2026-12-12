@@ -34,8 +34,12 @@ import { generatePdf } from './pdf'
 import { hashStr, int, mulberry32 } from './rand'
 import { registerAutomationRoutes } from './automations'
 import { registerSourceRoutes } from './sources'
+import { registerCaptureRoutes } from './capture'
 import { registerGraphRoutes } from './graph'
 import { registerAIRoutes } from './ai'
+import { registerSmartRoutes } from './smart'
+import { registerReliabilityRoutes } from './reliability'
+import { registerAccessRoutes } from './access'
 import { applyOrganizeFilters, bulkEntities, fieldSorted, patchOrganize, reviewCount, tryOrganize } from './organize'
 import { search } from './search'
 import { generateThumbnail } from './thumb'
@@ -436,6 +440,8 @@ const BULK_ACTIONS: BulkAction[] = [
   'addEntities',
   'removeEntities',
   'setEntities',
+  'setSensitivity',
+  'setSpace',
 ]
 
 async function bulk(req: Request): Promise<Response> {
@@ -489,6 +495,19 @@ async function bulk(req: Request): Promise<Response> {
       apply = () => {}
       break
     }
+    case 'setSensitivity': {
+      const level = body.sensitivity
+      if (level !== 'normal' && level !== 'sensitive' && level !== 'secret') throw bad('sensitivity must be normal, sensitive or secret')
+      apply = (d) => (d.sensitivity = level)
+      break
+    }
+    case 'setSpace': {
+      const spaceId = typeof body.spaceId === 'string' ? body.spaceId : null
+      apply = (d) => (d.spaceId = spaceId)
+      break
+    }
+    default:
+      throw bad('Unknown bulk action')
   }
   for (const d of docs) {
     apply(d)
@@ -919,8 +938,12 @@ route('PATCH', '/settings', async (req) => {
 
 registerAutomationRoutes(route, { bad, notFound, forbidden })
 registerSourceRoutes(route, { json, bad, forbidden, noContent })
+registerCaptureRoutes(route, { json, bad, notFound, noContent })
 registerGraphRoutes(route, { notFound })
 registerAIRoutes(route, { json, bad, notFound, forbidden })
+registerSmartRoutes(route, { json, bad, notFound, noContent })
+registerReliabilityRoutes(route, { json, bad, notFound, noContent })
+registerAccessRoutes(route, { json, bad, notFound, noContent })
 
 route('GET', '/system/status', () => {
   const live = liveDocs()

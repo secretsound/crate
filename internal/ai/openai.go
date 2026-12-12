@@ -51,6 +51,9 @@ type oaChatResp struct {
 }
 
 func (p OpenAI) Complete(ctx context.Context, c Completion) (string, error) {
+	if len(c.Images) > 0 {
+		return p.completeVision(ctx, c)
+	}
 	if p.Model == "" {
 		return "", fmt.Errorf("openai model is not set")
 	}

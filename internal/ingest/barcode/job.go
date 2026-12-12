@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/crate-docs/crate/internal/ingest"
@@ -28,8 +29,28 @@ type Payload struct {
 	DocumentID string `json:"documentId"`
 }
 
+// CoverMeta is the metadata a cover sheet assigns to the pages after it.
+type CoverMeta struct {
+	Name           string
+	FolderID       *string
+	DocumentTypeID *string
+	TagIDs         []string
+	EntityIDs      []string
+	Location       string
+}
+
+// CoverResolver looks up and redeems the token of a scanned cover sheet.
+// It returns an error for unknown, expired or already used sheets.
+type CoverResolver interface {
+	Redeem(ctx context.Context, token string) (*CoverMeta, error)
+}
+
+// SetCovers enables printable cover sheets.
+func (p *Processor) SetCovers(c CoverResolver) { p.covers = c }
+
 // Processor scans a new document before the processing pipeline.
 type Processor struct {
+	covers   CoverResolver
 	ing      *ingest.Service
 	files    storage.Storage
 	pdfToPPM string
@@ -150,6 +171,9 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 				if len(merged.Payment) == 0 {
 					merged.Payment = pc.Payment
 				}
+				if merged.Cover == "" {
+					merged.Cover = pc.Cover
+				}
 			}
 			pieces = []Piece{merged}
 		}
@@ -211,7 +235,10 @@ func (p *Processor) ingestPart(ctx context.Context, doc *store.Document, path st
 		Source: doc.Source, SourceDetail: detail, TagIDs: append([]string(nil), doc.TagIDs...),
 		CorrespondentID: doc.CorrespondentID, DocumentTypeID: doc.DocumentTypeID,
 		Notes: doc.Notes, PaymentInfo: pc.Payment, SkipExpand: true, SkipPreStage: true,
+		Location: doc.Location, SourceURL: doc.SourceURL, EntityIDs: append([]string(nil), doc.EntityIDs...),
+		SpaceID: doc.SpaceID, Sensitivity: doc.Sensitivity,
 	}
+	p.applyCover(ctx, &opts, pc.Cover)
 	child, err := p.ing.IngestReader(ctx, f, name, opts)
 	if err != nil {
 		return err
@@ -223,6 +250,47 @@ func (p *Processor) ingestPart(ctx context.Context, doc *store.Document, path st
 		p.log.Warn("could not set ASN from barcode", "document", child.ID, "asn", *pc.ASN, "err", err)
 	}
 	return nil
+}
+
+// applyCover redeems a cover sheet and lets its metadata take precedence over
+// what the scan arrived with. Tags and entities are added to existing ones.
+func (p *Processor) applyCover(ctx context.Context, opts *ingest.Options, token string) {
+	if token == "" || p.covers == nil {
+		return
+	}
+	meta, err := p.covers.Redeem(ctx, token)
+	if err != nil || meta == nil {
+		p.log.Warn("cover sheet not applied", "err", err)
+		return
+	}
+	if meta.FolderID != nil {
+		opts.FolderID = meta.FolderID
+	}
+	if meta.DocumentTypeID != nil {
+		opts.DocumentTypeID = meta.DocumentTypeID
+	}
+	if meta.Location != "" {
+		opts.Location = meta.Location
+	}
+	opts.TagIDs = mergeIDs(opts.TagIDs, meta.TagIDs)
+	opts.EntityIDs = mergeIDs(opts.EntityIDs, meta.EntityIDs)
+	if opts.SourceDetail != "" {
+		opts.SourceDetail += " · "
+	}
+	opts.SourceDetail += "cover sheet"
+	if meta.Name != "" {
+		opts.SourceDetail += " " + meta.Name
+	}
+}
+
+func mergeIDs(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, id := range b {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func (p *Processor) applyMeta(ctx context.Context, id string, pc Piece) {

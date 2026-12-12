@@ -6,19 +6,26 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/crate-docs/crate/internal/access"
 )
 
-const userCols = `id, username, display_name, email, role, password_hash, disabled, created_at`
+const userCols = `id, username, display_name, email, role, password_hash, disabled, created_at, family_role, active_space_id`
+
+// userColsU is userCols for queries that alias users as u.
+const userColsU = `u.id, u.username, u.display_name, u.email, u.role, u.password_hash, u.disabled, u.created_at, u.family_role, u.active_space_id`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var (
 		u  User
 		ct nullTime
+		fr string
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &fr, &u.ActiveSpaceID); err != nil {
 		return nil, mapErr(err)
 	}
 	u.CreatedAt = ct.Time
+	u.setFamilyRole(fr)
 	return &u, nil
 }
 
@@ -46,6 +53,7 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, u *User) error {
 			return ErrConflict
 		}
 		u.Role = RoleAdmin
+		u.FamilyRole = access.RoleOwner
 		return createUser(ctx, r, u)
 	})
 }
@@ -56,13 +64,34 @@ func createUser(ctx context.Context, r runner, u *User) error {
 	}
 	t := now()
 	u.CreatedAt = t
-	if u.Role == "" {
+	switch {
+	case u.FamilyRole != "":
+		u.Role = Role(u.FamilyRole.Legacy())
+	case u.Role == RoleAdmin:
+		u.FamilyRole = access.RoleOwner
+	default:
 		u.Role = RoleMember
+		u.FamilyRole = access.RoleAdult
 	}
-	_, err := r.exec(ctx, `INSERT INTO users (id, username, display_name, email, role, password_hash, disabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Username, u.DisplayName, u.Email, string(u.Role), u.PasswordHash, u.Disabled, tsFor(r.d, t), tsFor(r.d, t))
-	return mapErr(err)
+	if _, err := r.exec(ctx, `INSERT INTO users (id, username, display_name, email, role, family_role, password_hash, disabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Username, u.DisplayName, u.Email, string(u.Role), string(u.FamilyRole), u.PasswordHash, u.Disabled, tsFor(r.d, t), tsFor(r.d, t)); err != nil {
+		return mapErr(err)
+	}
+	if u.FamilyRole == access.RoleGuest {
+		return nil // guests only see what they were given; they have no Personal space
+	}
+	return ensurePersonalSpace(ctx, r, u.ID)
+}
+
+func (u *User) setFamilyRole(fr string) {
+	if role, ok := access.ParseRole(fr); ok {
+		u.FamilyRole = role
+	} else if u.Role == RoleAdmin {
+		u.FamilyRole = access.RoleOwner
+	} else {
+		u.FamilyRole = access.RoleAdult
+	}
 }
 
 func (s *Store) GetUser(ctx context.Context, id string) (*User, error) {
@@ -100,7 +129,9 @@ type UserPatch struct {
 	DisplayName *string
 	Email       *string
 	Role        *Role
-	Disabled    *bool
+	// FamilyRole sets owner, adult, teen or guest and keeps Role in sync.
+	FamilyRole *access.Role
+	Disabled   *bool
 }
 
 // UpdateUser applies p to user id. It returns ErrConflict when the change
@@ -119,8 +150,17 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (*User, 
 		if p.Email != nil {
 			u.Email = *p.Email
 		}
-		if p.Role != nil {
+		switch {
+		case p.FamilyRole != nil:
+			u.FamilyRole = *p.FamilyRole
+			u.Role = Role(u.FamilyRole.Legacy())
+		case p.Role != nil:
 			u.Role = *p.Role
+			if u.Role == RoleAdmin {
+				u.FamilyRole = access.RoleOwner
+			} else if u.FamilyRole == access.RoleOwner {
+				u.FamilyRole = access.RoleAdult
+			}
 		}
 		if p.Disabled != nil {
 			u.Disabled = *p.Disabled
@@ -135,8 +175,8 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (*User, 
 				return fmt.Errorf("%w: last admin", ErrConflict)
 			}
 		}
-		if _, err := r.exec(ctx, `UPDATE users SET display_name = ?, email = ?, role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
-			u.DisplayName, u.Email, string(u.Role), u.Disabled, tsFor(r.d, now()), id); err != nil {
+		if _, err := r.exec(ctx, `UPDATE users SET display_name = ?, email = ?, role = ?, family_role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
+			u.DisplayName, u.Email, string(u.Role), string(u.FamilyRole), u.Disabled, tsFor(r.d, now()), id); err != nil {
 			return mapErr(err)
 		}
 		out = u
@@ -162,20 +202,24 @@ func (s *Store) CreateSession(ctx context.Context, idHash, userID string, ttl ti
 
 // SessionUser resolves a non-expired session to its user.
 func (s *Store) SessionUser(ctx context.Context, idHash string) (*User, *Session, error) {
-	row := s.r.queryRow(ctx, `SELECT u.id, u.username, u.display_name, u.email, u.role, u.password_hash, u.disabled, u.created_at,
-			s.created_at, s.expires_at, s.last_seen_at
+	row := s.r.queryRow(ctx, `SELECT `+userColsU+`,
+			s.created_at, s.expires_at, s.last_seen_at, s.reauth_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.id = ? AND s.expires_at > ?`, idHash, s.ts(now()))
 	var (
 		u              User
 		uct            nullTime
 		sct, sexp, sls nullTime
+		sra            nullTime
+		fr             string
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &uct, &sct, &sexp, &sls); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &uct, &fr, &u.ActiveSpaceID,
+		&sct, &sexp, &sls, &sra); err != nil {
 		return nil, nil, mapErr(err)
 	}
 	u.CreatedAt = uct.Time
-	return &u, &Session{ID: idHash, UserID: u.ID, CreatedAt: sct.Time, ExpiresAt: sexp.Time, LastSeenAt: sls.Time}, nil
+	u.setFamilyRole(fr)
+	return &u, &Session{ID: idHash, UserID: u.ID, CreatedAt: sct.Time, ExpiresAt: sexp.Time, LastSeenAt: sls.Time, ReauthAt: sra.ptr()}, nil
 }
 
 // TouchSession extends a session's expiry (sliding expiration).
@@ -222,7 +266,7 @@ func (s *Store) TokenUser(ctx context.Context, hash string) (*User, error) {
 // AuthenticateToken resolves a token hash to its user and scope (read or write).
 func (s *Store) AuthenticateToken(ctx context.Context, hash string) (*User, string, error) {
 	t := now()
-	row := s.r.queryRow(ctx, `SELECT u.id, u.username, u.display_name, u.email, u.role, u.password_hash, u.disabled, u.created_at, t.id, t.scope
+	row := s.r.queryRow(ctx, `SELECT `+userColsU+`, t.id, t.scope
 		FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > ?)`, hash, s.ts(t))
 	var (
@@ -230,11 +274,13 @@ func (s *Store) AuthenticateToken(ctx context.Context, hash string) (*User, stri
 		ct      nullTime
 		tokenID string
 		scope   string
+		fr      string
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &tokenID, &scope); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &fr, &u.ActiveSpaceID, &tokenID, &scope); err != nil {
 		return nil, "", mapErr(err)
 	}
 	u.CreatedAt = ct.Time
+	u.setFamilyRole(fr)
 	if scope == "" {
 		scope = "read"
 	}

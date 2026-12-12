@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/crate-docs/crate/internal/access"
 )
 
 // NewID returns a new time-ordered unique identifier.
@@ -18,14 +20,18 @@ const (
 )
 
 type User struct {
-	ID           string    `json:"id"`
-	Username     string    `json:"username"`
-	DisplayName  string    `json:"displayName"`
-	Email        string    `json:"email"`
-	Role         Role      `json:"role"`
-	CreatedAt    time.Time `json:"createdAt"`
-	PasswordHash string    `json:"-"`
-	Disabled     bool      `json:"-"`
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName"`
+	Email       string `json:"email"`
+	Role        Role   `json:"role"`
+	// FamilyRole is owner, adult, teen or guest (see internal/access). Role
+	// is the legacy admin/member flag derived from it.
+	FamilyRole    access.Role `json:"familyRole"`
+	ActiveSpaceID *string     `json:"activeSpaceId"`
+	CreatedAt     time.Time   `json:"createdAt"`
+	PasswordHash  string      `json:"-"`
+	Disabled      bool        `json:"-"`
 }
 
 type Session struct {
@@ -34,6 +40,8 @@ type Session struct {
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	LastSeenAt time.Time
+	// ReauthAt is when the session last re-entered a password or used a passkey.
+	ReauthAt *time.Time
 }
 
 type APIToken struct {
@@ -85,6 +93,14 @@ type Document struct {
 	Source       string          `json:"source"`
 	SourceDetail string          `json:"sourceDetail"`
 	PaymentInfo  json.RawMessage `json:"paymentInfo,omitempty"`
+	// SourceURL is the web page a clipped document came from.
+	SourceURL string `json:"sourceUrl"`
+	// Location is where the paper copy is kept ("Box 3").
+	Location string `json:"location"`
+	// PaperStatus is the explicit shred-safety choice (shred_ok, keep_original,
+	// unknown) or "" to follow the Kind default; Paper is the effective value.
+	PaperStatus string `json:"paperStatus"`
+	Paper       string `json:"paper"`
 	// NeedsReview is set on ingest and cleared when the user marks the
 	// document done in the inbox review queue.
 	NeedsReview bool `json:"needsReview"`
@@ -107,7 +123,11 @@ type Document struct {
 	OriginalKey  string  `json:"-"`
 	ArchiveKey   *string `json:"-"`
 	ThumbnailKey *string `json:"-"`
-	OwnerID      *string `json:"-"`
+	OwnerID      *string `json:"ownerId"`
+	// SpaceID is the space the document lives in (see internal/access).
+	SpaceID *string `json:"spaceId"`
+	// Sensitivity is normal, sensitive or secret.
+	Sensitivity access.Sensitivity `json:"sensitivity"`
 }
 
 type Folder struct {
@@ -117,6 +137,7 @@ type Folder struct {
 	Path          string    `json:"path"`
 	DocumentCount int       `json:"documentCount"`
 	CreatedAt     time.Time `json:"createdAt"`
+	SpaceID       *string   `json:"spaceId"`
 	IDPath        string    `json:"-"`
 }
 
@@ -126,13 +147,17 @@ type Tag struct {
 	Color         string  `json:"color"`
 	ParentID      *string `json:"parentId"`
 	DocumentCount int     `json:"documentCount"`
+	SpaceID       *string `json:"spaceId"`
 }
 
 // NamedEntity is used for correspondents and document types.
 type NamedEntity struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	DocumentCount int    `json:"documentCount"`
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	DocumentCount int     `json:"documentCount"`
+	SpaceID       *string `json:"spaceId"`
+	// DefaultSensitivity (kinds only) is applied to new documents of the kind.
+	DefaultSensitivity string `json:"defaultSensitivity,omitempty"`
 }
 
 type JobStatus string

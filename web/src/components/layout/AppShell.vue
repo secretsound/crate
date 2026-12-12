@@ -10,7 +10,12 @@ import CommandPalette from './CommandPalette.vue'
 import ShortcutsDialog from './ShortcutsDialog.vue'
 import NewFolderDialog from './NewFolderDialog.vue'
 import ScanSheet from './ScanSheet.vue'
+import ReauthDialog from '@/components/common/ReauthDialog.vue'
+import ShareDialog from '@/components/access/ShareDialog.vue'
+import ClassifyDialog from '@/components/access/ClassifyDialog.vue'
 import BulkDialogs from '@/components/documents/BulkDialogs.vue'
+import ScanDialog from '@/components/capture/ScanDialog.vue'
+import PlaceDialog from '@/components/capture/PlaceDialog.vue'
 import { useIsMobile } from '@/composables/useBreakpoints'
 import { useLiveEvents } from '@/composables/useLiveEvents'
 import { useGlobalShortcuts } from '@/composables/useGlobalShortcuts'
@@ -83,13 +88,18 @@ function onFiles(e: Event) {
     <NewFolderDialog />
     <ScanSheet />
     <BulkDialogs />
+    <ScanDialog v-model:open="ui.networkScanOpen" />
+    <PlaceDialog />
+    <ReauthDialog />
+    <ShareDialog />
+    <ClassifyDialog />
 
     <input
       ref="filePicker"
       type="file"
       multiple
       class="hidden"
-      accept="application/pdf,image/*,.pdf,.png,.jpg,.jpeg,.heic,.tif,.tiff,.txt,.doc,.docx,.odt,.eml"
+      accept="application/pdf,image/*,.pdf,.png,.jpg,.jpeg,.heic,.tif,.tiff,.txt,.doc,.docx,.odt,.eml,.m4a,.mp3,.wav,.ogg,.oga,audio/*"
       @change="onFiles"
     />
     <input ref="camera" type="file" accept="image/*" capture="environment" class="hidden" @change="onFiles" />

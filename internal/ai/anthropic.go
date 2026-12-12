@@ -51,6 +51,9 @@ type anResp struct {
 }
 
 func (p Anthropic) Complete(ctx context.Context, c Completion) (string, error) {
+	if len(c.Images) > 0 {
+		return p.completeVision(ctx, c)
+	}
 	if p.APIKey == "" {
 		return "", fmt.Errorf("anthropic API key is not set")
 	}

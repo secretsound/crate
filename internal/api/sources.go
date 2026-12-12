@@ -11,12 +11,16 @@ import (
 
 	"github.com/crate-docs/crate/internal/ingest/barcode"
 	"github.com/crate-docs/crate/internal/ingest/cloud"
+	"github.com/crate-docs/crate/internal/ingest/cover"
 	"github.com/crate-docs/crate/internal/ingest/credential"
 	"github.com/crate-docs/crate/internal/ingest/email"
 	"github.com/crate-docs/crate/internal/ingest/filerequest"
 	"github.com/crate-docs/crate/internal/ingest/ftp"
 	"github.com/crate-docs/crate/internal/ingest/runs"
+	"github.com/crate-docs/crate/internal/ingest/scanner"
+	"github.com/crate-docs/crate/internal/ingest/telegram"
 	"github.com/crate-docs/crate/internal/ingest/webdav"
+	"github.com/crate-docs/crate/internal/retention"
 )
 
 // Sources are the optional ingestion collaborators. Nil answers 503.
@@ -28,6 +32,11 @@ type Sources struct {
 	FTP      *ftp.Server
 	Barcode  *barcode.Processor
 	WebDAV   *webdav.Handler
+	// Capture: network scanners, Telegram bot, cover sheets and retention.
+	Scanner   *scanner.Service
+	Telegram  *telegram.Service
+	Covers    *cover.Repo
+	Retention *retention.Service
 }
 
 func (s *Server) mountPublicSources(r chi.Router) {
@@ -44,7 +53,10 @@ func (s *Server) mountSourceRoutes(r chi.Router) {
 		s.emailRoutes(r)
 		s.cloudRoutes(r)
 		s.fileRequestRoutes(r)
+		s.scannerAdminRoutes(r)
+		s.telegramRoutes(r)
 	})
+	s.scannerRoutes(r)
 }
 
 func (s *Server) sourcesUnavailable() error {

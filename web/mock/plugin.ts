@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { resetDb } from './db'
 import { formatSse, subscribe } from './events'
+import { handleLogStream } from './reliability'
 import { API_PREFIX, handle } from './handlers'
 
 export interface CrateMockOptions {
@@ -80,6 +81,7 @@ export function crateMock(opts: CrateMockOptions = {}): Plugin {
         const url = req.url ?? ''
         if (!url.startsWith(`${API_PREFIX}/`)) return next()
         if (req.method === 'GET' && url.split('?')[0] === `${API_PREFIX}/events`) return handleSse(req, res)
+        if (req.method === 'GET' && url.split('?')[0] === `${API_PREFIX}/logs/stream`) return handleLogStream(req, res)
         void (async () => {
           try {
             const request = await toRequest(req)

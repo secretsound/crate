@@ -240,6 +240,12 @@ func (m *Manager) importObject(ctx context.Context, src *Source, e entry, baseFo
 		TagIDs:       slices.Clone(src.TagIDs),
 		FolderID:     src.TargetFolderID,
 	}
+	if owner, space := m.ing.Store().SourceAccess(ctx, "cloud_sources", src.ID); space != nil {
+		opts.SpaceID = space
+		if owner != nil {
+			opts.OwnerID = owner
+		}
+	}
 	if src.MapFolders {
 		if dir := path.Dir(e.rel); dir != "." {
 			names := append(slices.Clone(baseFolder), splitPath(dir)...)

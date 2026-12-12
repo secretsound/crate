@@ -42,6 +42,8 @@ type conversion struct {
 	// produce one (converted formats, decrypted PDFs).
 	pdf  string
 	note string // human-readable log line
+	// text is the transcript of a voice memo.
+	text string
 }
 
 // convert normalizes the source file: decrypts password-protected PDFs and
@@ -85,6 +87,8 @@ func (p *Processor) convert(ctx context.Context, log *slog.Logger, src, mime, fi
 			return c
 		}
 		c.path, c.kind, c.pdf, c.note = out, kindPDF, out, "converted TIFF to PDF"
+	case mime == "text/html":
+		return p.htmlToPDF(ctx, log, src, filename, work, c)
 	case c.kind == kindText:
 		out := filepath.Join(work, "converted.pdf")
 		if err := pdfops.TextToPDF(out, readTextFile(src)); err != nil {
@@ -105,6 +109,33 @@ func (p *Processor) convert(ctx context.Context, log *slog.Logger, src, mime, fi
 		}
 		c.path, c.kind, c.pdf, c.note = out, kindPDF, out, "converted Office document to PDF"
 	}
+	return c
+}
+
+// htmlToPDF renders a saved web page (the web clipper's snapshots). With
+// LibreOffice the page keeps its layout; without it the readable text is
+// rendered as a plain PDF so the clip is still searchable and previewable.
+func (p *Processor) htmlToPDF(ctx context.Context, log *slog.Logger, src, filename, work string, c conversion) conversion {
+	if p.tools.Soffice != "" {
+		out, err := p.officeToPDF(ctx, src, "page.html", work)
+		if err == nil {
+			c.path, c.kind, c.pdf, c.note = out, kindPDF, out, "converted web page to PDF"
+			return c
+		}
+		log.Warn("html conversion failed, using plain text", "err", err)
+	}
+	text := htmlText(readTextFile(src))
+	txt := filepath.Join(work, "page.txt")
+	if err := os.WriteFile(txt, []byte(text), 0o600); err != nil {
+		return c
+	}
+	c.path = txt
+	out := filepath.Join(work, "converted.pdf")
+	if err := pdfops.TextToPDF(out, text); err != nil {
+		log.Warn("text to PDF failed", "err", err)
+		return c
+	}
+	c.pdf, c.note = out, "rendered web page text as PDF (install LibreOffice for full layout)"
 	return c
 }
 

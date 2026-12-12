@@ -22,10 +22,10 @@ describe('buildNavSections', () => {
     const sections = buildNavSections(t, { isAdmin: true })
     expect(sections.map((s) => s.id)).toEqual(['library', 'organize', 'automate', 'admin'])
     const by = Object.fromEntries(sections.map((s) => [s.id, ids(s)]))
-    expect(by.library).toEqual(['documents', 'duplicates', 'trash'])
-    expect(by.organize).toEqual(['tags', 'entities', 'correspondents', 'kinds', 'fields'])
-    expect(by.automate).toEqual(['sources', 'automations', 'notifications', 'api-tokens'])
-    expect(by.admin).toEqual(['users', 'ai', 'jobs', 'system', 'data'])
+    expect(by.library).toEqual(['documents', 'duplicates', 'shares', 'trash'])
+    expect(by.organize).toEqual(['tags', 'entities', 'correspondents', 'kinds', 'fields', 'gaps', 'checklists', 'retention'])
+    expect(by.automate).toEqual(['sources', 'labels', 'cover-sheets', 'automations', 'notifications', 'api-tokens'])
+    expect(by.admin).toEqual(['users', 'spaces', 'guests', 'audit', 'ai', 'jobs', 'system', 'logs', 'data'])
   })
 
   it('routes the new pages', () => {

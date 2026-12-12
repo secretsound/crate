@@ -8,7 +8,9 @@ import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import Label from '@/components/ui/Label.vue'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
-import { queryClient, qk } from '@/queries'
+import RestoreBackup from '@/components/system/RestoreBackup.vue'
+import UpdateOptIn from '@/components/system/UpdateOptIn.vue'
+import { queryClient, qk, useSetupStatus } from '@/queries'
 import { errorMessage } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 
@@ -16,6 +18,8 @@ const { t } = useI18n()
 const router = useRouter()
 
 const step = ref<1 | 2 | 3>(1)
+const restoring = ref(false)
+const setupStatus = useSetupStatus()
 const form = ref({ displayName: '', username: '', email: '', password: '', confirm: '' })
 const touched = ref(false)
 const busy = ref(false)
@@ -30,7 +34,9 @@ const errors = computed(() => ({
 const valid = computed(() => !errors.value.username && !errors.value.password && !errors.value.confirm)
 
 const titles = computed(() => ({
-  1: { title: t('setup.welcomeTitle'), subtitle: t('setup.welcomeBody') },
+  1: restoring.value
+    ? { title: t('reliability.restoreTitle'), subtitle: t('reliability.restoreSubtitle') }
+    : { title: t('setup.welcomeTitle'), subtitle: t('setup.welcomeBody') },
   2: { title: t('setup.accountTitle'), subtitle: t('setup.accountBody') },
   3: { title: t('setup.doneTitle'), subtitle: t('setup.doneBody') },
 }))
@@ -82,7 +88,7 @@ async function submit() {
 
 <template>
   <AuthLayout :title="titles[step].title" :subtitle="titles[step].subtitle">
-    <div class="mb-5 flex items-center justify-center gap-1.5" :aria-label="t('setup.step', { current: step, total: 3 })" role="img">
+    <div v-if="!restoring" class="mb-5 flex items-center justify-center gap-1.5" :aria-label="t('setup.step', { current: step, total: 3 })" role="img">
       <span
         v-for="i in 3"
         :key="i"
@@ -90,7 +96,9 @@ async function submit() {
       />
     </div>
 
-    <div v-if="step === 1" class="flex flex-col gap-5">
+    <RestoreBackup v-if="restoring" @back="restoring = false" />
+
+    <div v-else-if="step === 1" class="flex flex-col gap-5">
       <ul class="flex flex-col gap-3">
         <li v-for="f in features" :key="f.text" class="flex items-start gap-3 text-sm">
           <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text">
@@ -100,6 +108,7 @@ async function submit() {
         </li>
       </ul>
       <Button size="lg" class="w-full" @click="next">{{ t('setup.start') }} <ArrowRight /></Button>
+      <Button v-if="setupStatus.data.value?.canRestore !== false" variant="link" class="mx-auto" data-testid="restore-link" @click="restoring = true">{{ t('reliability.restoreLink') }}</Button>
     </div>
 
     <form v-else-if="step === 2" class="flex flex-col gap-4" novalidate @submit.prevent="submit">
@@ -163,6 +172,7 @@ async function submit() {
       <div class="flex size-12 items-center justify-center rounded-full bg-success-soft text-success">
         <Check class="size-6" stroke-width="2.5" />
       </div>
+      <UpdateOptIn />
       <Button size="lg" class="w-full" @click="router.replace('/')">{{ t('setup.openCrate') }} <ArrowRight /></Button>
     </div>
   </AuthLayout>

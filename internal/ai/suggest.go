@@ -32,7 +32,8 @@ func (s *Service) runSuggest(ctx context.Context, doc *store.Document) error {
 		return err
 	}
 	senders, kinds, tags, fields := s.catalog(ctx)
-	raw, err := p.Complete(ctx, BuildSuggestPrompt(doc.OriginalFilename, text, senders, kinds, tags, fields))
+	kindName, schema := s.kindSchema(ctx, doc)
+	raw, err := p.Complete(ctx, BuildSuggestPrompt(doc.OriginalFilename, text, senders, kinds, tags, fields, extractionHint(kindName, schema)))
 	if err != nil {
 		return err
 	}

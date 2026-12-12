@@ -11,6 +11,9 @@ export const TRIGGER_OPTIONS = [
   ['processing.failed', 'automations.triggerFailed'],
   ['backup.failed', 'automations.triggerBackup'],
   ['storage.low', 'automations.triggerStorage'],
+  ['integrity.failed', 'automations.triggerIntegrity'],
+  ['gap.detected', 'automations.triggerGap'],
+  ['retention.due', 'automations.triggerRetention'],
 ] as const
 
 export const CONDITION_FIELDS = [

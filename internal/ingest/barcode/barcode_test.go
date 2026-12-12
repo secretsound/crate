@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/makiuchi-d/gozxing"
@@ -289,4 +290,132 @@ func blankPNG(t *testing.T) string {
 	}
 	_ = f.Close()
 	return path
+}
+
+func TestParseCoverAndASNURL(t *testing.T) {
+	for raw, want := range map[string]string{
+		"CRATE-COVER:ABCD2345":      "ABCD2345",
+		" crate-cover:abcd2345\x00": "ABCD2345",
+	} {
+		if got, ok := ParseCover(raw); !ok || got != want {
+			t.Fatalf("ParseCover(%q) = %q, %v", raw, got, ok)
+		}
+	}
+	for _, raw := range []string{"CRATE-COVER:", "CRATE-COVER:AB CD", "COVER:ABC", "PATCHT"} {
+		if got, ok := ParseCover(raw); ok {
+			t.Fatalf("ParseCover(%q) = %q, want no match", raw, got)
+		}
+	}
+	for raw, want := range map[string]int64{
+		"/asn/42":                          42,
+		"https://crate.local/asn/7":        7,
+		"https://nas.lan:8080/crate/asn/9": 9,
+		"/asn/12/?x=1":                     12,
+		"ASN0013":                          13,
+	} {
+		if got, ok := parseASN(raw); !ok || got != want {
+			t.Fatalf("parseASN(%q) = %d, %v", raw, got, ok)
+		}
+	}
+	for _, raw := range []string{"/asn/", "/documents/asn/x", "https://example.com/other/42"} {
+		if got, ok := parseASN(raw); ok {
+			t.Fatalf("parseASN(%q) = %d, want no match", raw, got)
+		}
+	}
+}
+
+func TestPlanCoverSheetsApplyUntilNextSeparator(t *testing.T) {
+	pages := []Page{
+		{Codes: []string{"CRATE-COVER:AAAA2222"}},
+		{Codes: nil},
+		{Codes: nil},
+		{Codes: []string{"CRATE-SPLIT"}},
+		{Codes: nil},
+		{Codes: []string{"CRATE-COVER:BBBB3333", "ASN0005"}},
+		{Codes: nil},
+	}
+	pieces, rewrite := Plan(pages)
+	if !rewrite || len(pieces) != 3 {
+		t.Fatalf("pieces = %+v rewrite = %v", pieces, rewrite)
+	}
+	if pieces[0].Cover != "AAAA2222" || len(pieces[0].Pages) != 2 || pieces[0].Pages[0] != 2 {
+		t.Fatalf("first: %+v", pieces[0])
+	}
+	if pieces[1].Cover != "" || pieces[1].Pages[0] != 5 {
+		t.Fatalf("a plain separator ends the cover sheet: %+v", pieces[1])
+	}
+	if pieces[2].Cover != "BBBB3333" || pieces[2].ASN == nil || *pieces[2].ASN != 5 {
+		t.Fatalf("third: %+v", pieces[2])
+	}
+}
+
+type fakeCovers struct {
+	seen []string
+	meta *CoverMeta
+}
+
+func (f *fakeCovers) Redeem(_ context.Context, token string) (*CoverMeta, error) {
+	f.seen = append(f.seen, token)
+	return f.meta, nil
+}
+
+func TestHandleAppliesCoverSheetAndDropsIt(t *testing.T) {
+	env := ingesttest.New(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	var parts []string
+	for i := 1; i <= 3; i++ {
+		p := filepath.Join(dir, "p"+string(rune('0'+i))+".pdf")
+		if err := pdfops.TextToPDF(p, "page body"); err != nil {
+			t.Fatal(err)
+		}
+		parts = append(parts, p)
+	}
+	scan := filepath.Join(dir, "scan.pdf")
+	if err := pdfops.Merge(ctx, scan, parts...); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(scan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := env.Ingest.IngestReader(ctx, f, "scan.pdf", ingest.Options{Source: "scanner", SourceDetail: "Office", Title: "Taxes"})
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := env.Store.EnsureFolderPath(ctx, []string{"Taxes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := env.Store.CreateTag(ctx, "2026", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	covers := &fakeCovers{meta: &CoverMeta{Name: "Tax year", FolderID: &folder.ID, TagIDs: []string{tag.ID}, Location: "Box 3"}}
+	p := New(env.Ingest, env.Storage, "", env.Log)
+	p.SetCovers(covers)
+	images := []string{qrPNG(t, "CRATE-COVER:ABCD2345"), blankPNG(t), blankPNG(t)}
+	p.raster = func(context.Context, string, string) ([]string, error) { return images, nil }
+	raw, _ := json.Marshal(Payload{DocumentID: doc.ID})
+	if err := p.Handle(ctx, &store.Job{Payload: raw}); err != nil {
+		t.Fatal(err)
+	}
+	if len(covers.seen) != 1 || covers.seen[0] != "ABCD2345" {
+		t.Fatalf("redeemed = %v", covers.seen)
+	}
+	docs := env.Docs(t)
+	if len(docs) != 1 {
+		t.Fatalf("live docs = %d", len(docs))
+	}
+	d := docs[0]
+	if d.Source != "scanner" || d.Location != "Box 3" || d.FolderID == nil || *d.FolderID != folder.ID || len(d.TagIDs) != 1 || d.TagIDs[0] != tag.ID {
+		t.Fatalf("cover metadata not applied: %+v", d)
+	}
+	if d.PageCount != nil && *d.PageCount != 2 {
+		t.Fatalf("cover page should be dropped, pages = %d", *d.PageCount)
+	}
+	if !strings.Contains(d.SourceDetail, "cover sheet Tax year") {
+		t.Fatalf("source detail = %q", d.SourceDetail)
+	}
 }

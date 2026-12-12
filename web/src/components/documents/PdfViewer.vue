@@ -8,7 +8,7 @@ import Button from '@/components/ui/Button.vue'
 import Spinner from '@/components/ui/Spinner.vue'
 import Tip from '@/components/ui/Tip.vue'
 
-const props = defineProps<{ src: string }>()
+const props = defineProps<{ src: string; /** Areas to blur per 1-based page, as fractions of the page. The file is not changed. */ masks?: Record<number, { x: number; y: number; w: number; h: number }[]> }>()
 const emit = defineEmits<{ error: [] }>()
 const { t } = useI18n()
 
@@ -149,6 +149,13 @@ onBeforeUnmount(() => {
           :style="{ aspectRatio: `${size.w} / ${size.h}` }"
         >
           <canvas :ref="(el) => setCanvas(i + 1, el)" class="block h-full w-full" :aria-label="t('document.pageOf', { page: i + 1, total: pageSizes.length })" role="img" />
+          <div
+            v-for="(b, j) in masks?.[i + 1] ?? []"
+            :key="j"
+            class="pointer-events-none absolute rounded-[2px] bg-neutral-500/60 backdrop-blur-md"
+            data-testid="pii-mask"
+            :style="{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }"
+          />
         </div>
       </div>
     </div>

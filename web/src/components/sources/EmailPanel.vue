@@ -14,6 +14,7 @@ import Switch from '@/components/ui/Switch.vue'
 import { notify, notifyError, notifySuccess } from '@/lib/notify'
 import { qk, queryClient } from '@/queries'
 
+import SourceAccessFields from '@/components/access/SourceAccessFields.vue'
 const { t } = useI18n()
 const presets = useQuery({ queryKey: qk.emailPresets, queryFn: () => api.sources.email.presets() })
 const accounts = useQuery({ queryKey: qk.emailAccounts, queryFn: () => api.sources.email.list() })
@@ -185,6 +186,7 @@ async function remove(id: string) {
             <Badge v-if="a.hasPassword" variant="success">{{ a.username }}</Badge>
           </div>
           <p class="truncate text-xs text-muted-foreground">{{ a.host }}:{{ a.port }}</p>
+          <SourceAccessFields kind="email" :id="a.id" />
         </div>
         <Switch
           :model-value="a.enabled"

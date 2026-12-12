@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { Cloud, Link2, Mail, ScanLine } from '@lucide/vue'
+import { Cloud, Link2, Mail, MessageCircle, ScanLine } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import EmailPanel from '@/components/sources/EmailPanel.vue'
 import CloudPanel from '@/components/sources/CloudPanel.vue'
 import ScannerPanel from '@/components/sources/ScannerPanel.vue'
+import TelegramPanel from '@/components/capture/TelegramPanel.vue'
 import RequestsPanel from '@/components/sources/RequestsPanel.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import type { SegmentOption } from '@/components/ui/actions'
 import { useMe } from '@/queries'
 
-type Tab = 'email' | 'cloud' | 'scanners' | 'requests'
+type Tab = 'email' | 'cloud' | 'scanners' | 'chat' | 'requests'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -24,7 +25,7 @@ const tab = computed<Tab>({
   get() {
     const raw = route.query.tab
     const value = Array.isArray(raw) ? raw[0] : raw
-    if (value === 'cloud' || value === 'scanners' || value === 'requests') return value
+    if (value === 'cloud' || value === 'scanners' || value === 'chat' || value === 'requests') return value
     return 'email'
   },
   set(value) {
@@ -36,6 +37,7 @@ const options = computed<SegmentOption<Tab>[]>(() => [
   { value: 'email', label: t('sources.tabs.email'), icon: Mail },
   { value: 'cloud', label: t('sources.tabs.cloud'), icon: Cloud },
   { value: 'scanners', label: t('sources.tabs.scanners'), icon: ScanLine },
+  { value: 'chat', label: t('sources.tabs.chat'), icon: MessageCircle },
   { value: 'requests', label: t('sources.tabs.requests'), icon: Link2 },
 ])
 </script>
@@ -53,6 +55,7 @@ const options = computed<SegmentOption<Tab>[]>(() => [
       <EmailPanel v-if="tab === 'email'" />
       <CloudPanel v-else-if="tab === 'cloud'" />
       <ScannerPanel v-else-if="tab === 'scanners'" />
+      <TelegramPanel v-else-if="tab === 'chat'" />
       <RequestsPanel v-else />
     </template>
   </div>

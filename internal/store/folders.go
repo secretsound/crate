@@ -7,8 +7,8 @@ import (
 	"unicode/utf8"
 )
 
-const folderSelect = `SELECT f.id, f.name, f.parent_id, f.path, f.id_path, f.created_at,
-	(SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id AND d.deleted_at IS NULL)
+const folderSelect = `SELECT f.id, f.name, f.parent_id, f.path, f.id_path, f.created_at, f.space_id,
+	(SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id AND d.deleted_at IS NULL{DV})
 	FROM folders f`
 
 func scanFolder(row scanner) (*Folder, error) {
@@ -16,7 +16,7 @@ func scanFolder(row scanner) (*Folder, error) {
 		f  Folder
 		ct nullTime
 	)
-	if err := row.Scan(&f.ID, &f.Name, &f.ParentID, &f.Path, &f.IDPath, &ct, &f.DocumentCount); err != nil {
+	if err := row.Scan(&f.ID, &f.Name, &f.ParentID, &f.Path, &f.IDPath, &ct, &f.SpaceID, &f.DocumentCount); err != nil {
 		return nil, mapErr(err)
 	}
 	f.CreatedAt = ct.Time
@@ -40,7 +40,8 @@ func ValidateFolderName(name string) (string, error) {
 
 // ListFolders returns every folder ordered by path.
 func (s *Store) ListFolders(ctx context.Context) ([]*Folder, error) {
-	rows, err := s.r.query(ctx, folderSelect+` ORDER BY lower(f.path)`)
+	q, args := taxQuery(ctx, folderSelect, taxFolder, "f", "")
+	rows, err := s.r.query(ctx, q+` ORDER BY lower(f.path)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +62,8 @@ func (s *Store) GetFolder(ctx context.Context, id string) (*Folder, error) {
 }
 
 func getFolder(ctx context.Context, r runner, id string) (*Folder, error) {
-	return scanFolder(r.queryRow(ctx, folderSelect+` WHERE f.id = ?`, id))
+	q, args := taxQuery(ctx, folderSelect, taxFolder, "f", "f.id = ?", id)
+	return scanFolder(r.queryRow(ctx, q, args...))
 }
 
 // CreateFolder creates a folder under parentID (nil for root).
@@ -94,9 +96,18 @@ func createFolder(ctx context.Context, r runner, name string, parentID *string) 
 		path = parent.Path + "/" + name
 	}
 	t := now()
-	if _, err := r.exec(ctx, `INSERT INTO folders (id, name, parent_id, id_path, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, name, parentID, idPath, path, tsFor(r.d, t), tsFor(r.d, t)); err != nil {
+	var spaceID *string
+	if parentID != nil {
+		if parent, err := getFolder(ctx, r, *parentID); err == nil {
+			spaceID = parent.SpaceID
+		}
+	}
+	if _, err := r.exec(ctx, `INSERT INTO folders (id, name, parent_id, id_path, path, space_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, parentID, idPath, path, spaceID, tsFor(r.d, t), tsFor(r.d, t)); err != nil {
 		return nil, mapErr(err)
+	}
+	if spaceID == nil {
+		scopeNew(ctx, r, "folders", id)
 	}
 	return getFolder(ctx, r, id)
 }
@@ -113,11 +124,12 @@ func (s *Store) EnsureFolderPath(ctx context.Context, names []string) (*Folder, 
 				return err
 			}
 			var id string
-			q := `SELECT id FROM folders WHERE lower(name) = lower(?) AND parent_id IS NULL`
-			args := []any{name}
+			vis := taxVis(ctx, taxFolder, "folders")
+			q := `SELECT id FROM folders WHERE lower(name) = lower(?) AND parent_id IS NULL AND ` + vis.SQL
+			args := append([]any{name}, vis.Args...)
 			if parentID != nil {
-				q = `SELECT id FROM folders WHERE lower(name) = lower(?) AND parent_id = ?`
-				args = append(args, *parentID)
+				q = `SELECT id FROM folders WHERE lower(name) = lower(?) AND parent_id = ? AND ` + vis.SQL
+				args = append([]any{name, *parentID}, vis.Args...)
 			}
 			err = r.queryRow(ctx, q, args...).Scan(&id)
 			switch mapErr(err) {
@@ -143,6 +155,9 @@ func (s *Store) EnsureFolderPath(ctx context.Context, names []string) (*Folder, 
 func (s *Store) UpdateFolder(ctx context.Context, id string, name *string, moveTo Optional[string]) (*Folder, error) {
 	var out *Folder
 	err := s.tx(ctx, func(r runner) error {
+		if err := taxEditable(ctx, r, "folders", taxFolder, id); err != nil {
+			return err
+		}
 		f, err := getFolder(ctx, r, id)
 		if err != nil {
 			return err
@@ -205,6 +220,9 @@ func (s *Store) UpdateFolder(ctx context.Context, id string, name *string, moveT
 func (s *Store) DeleteFolder(ctx context.Context, id string) ([]string, error) {
 	var docIDs []string
 	err := s.tx(ctx, func(r runner) error {
+		if err := taxEditable(ctx, r, "folders", taxFolder, id); err != nil {
+			return err
+		}
 		f, err := getFolder(ctx, r, id)
 		if err != nil {
 			return err

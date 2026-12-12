@@ -11,8 +11,13 @@ import Label from '@/components/ui/Label.vue'
 import Switch from '@/components/ui/Switch.vue'
 import { notify, notifyError } from '@/lib/notify'
 import { qk, queryClient } from '@/queries'
+import NetworkScanners from '@/components/capture/NetworkScanners.vue'
+import ScanToFolderCard from '@/components/capture/ScanToFolderCard.vue'
 
+import SourceDefaultsCard from '@/components/access/SourceDefaultsCard.vue'
+import { useMe } from '@/queries'
 const { t } = useI18n()
+const me = useMe()
 const status = useQuery({ queryKey: qk.sourcesStatus, queryFn: () => api.sources.status() })
 
 const username = ref('scanner')
@@ -76,6 +81,8 @@ async function save(extra: SourceSettingsPatch = {}) {
 
 <template>
   <div class="flex flex-col gap-6">
+    <NetworkScanners />
+    <ScanToFolderCard />
     <section class="rounded-xl border border-border bg-card p-5 shadow-xs">
       <h2 class="text-[15px] font-semibold tracking-tight">{{ t('sources.scanners.webdavTitle') }}</h2>
       <p class="mt-1 text-sm text-muted-foreground">{{ t('sources.scanners.webdavBody') }}</p>
@@ -140,6 +147,8 @@ async function save(extra: SourceSettingsPatch = {}) {
         <Switch v-model="barcodes" :aria-label="t('sources.scanners.barcodes')" @update:model-value="save({ barcodesEnabled: $event })" />
       </div>
     </section>
+
+    <SourceDefaultsCard v-if="me.data.value?.role === 'admin'" />
 
     <p class="rounded-xl border border-dashed border-border-strong px-4 py-3 text-sm text-muted-foreground">{{ t('sources.scanners.smb') }}</p>
   </div>

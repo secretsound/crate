@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/pipeline"
 	"github.com/crate-docs/crate/internal/storage"
@@ -60,6 +61,8 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 		files    []*ingest.Spooled
 		folderID string
 		title    string
+		spaceID  string
+		sens     string
 	)
 	defer func() {
 		for _, f := range files {
@@ -90,15 +93,20 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 				return fmt.Errorf("spool upload: %w", err)
 			}
 			files = append(files, sp)
-		case "folderId", "title":
+		case "folderId", "title", "spaceId", "sensitivity":
 			b, err := io.ReadAll(io.LimitReader(part, 4096))
 			part.Close()
 			if err != nil {
 				return badRequest("invalid form field")
 			}
-			if part.FormName() == "folderId" {
+			switch part.FormName() {
+			case "folderId":
 				folderID = strings.TrimSpace(string(b))
-			} else {
+			case "spaceId":
+				spaceID = strings.TrimSpace(string(b))
+			case "sensitivity":
+				sens = strings.TrimSpace(string(b))
+			default:
 				title = strings.TrimSpace(string(b))
 			}
 		default:
@@ -116,6 +124,19 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 	opts := ingest.Options{OwnerID: userIDPtr(r.Context()), Source: "upload"}
 	if kind, _ := r.Context().Value(authKindKey).(authKind); kind == authBearer {
 		opts.Source = "api"
+	}
+	if spaceID != "" {
+		if err := s.checkSpaceWrite(r, spaceID); err != nil {
+			return err
+		}
+		opts.SpaceID = &spaceID
+	}
+	if sens != "" {
+		lvl, ok := access.ParseSensitivity(sens)
+		if !ok {
+			return badRequest("sensitivity must be normal, sensitive or secret")
+		}
+		opts.Sensitivity = lvl
 	}
 	if folderID != "" {
 		if _, err := s.store.GetFolder(r.Context(), folderID); err != nil {
@@ -155,6 +176,7 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	s.auditView(r, d)
 	writeJSON(w, http.StatusOK, d)
 	return nil
 }
@@ -181,6 +203,12 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("title cannot be empty")
 	}
 	if patch.FolderID, err = p.optID("folderId"); err != nil {
+		return err
+	}
+	if err := s.canEditDoc(r, id); err != nil {
+		return err
+	}
+	if err := s.accessPatch(r, p, id, &patch); err != nil {
 		return err
 	}
 	if patch.CorrespondentID, err = p.optID("correspondentId"); err != nil {
@@ -232,6 +260,12 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 	if patch.Org.NeedsReview, err = p.optBool("needsReview"); err != nil {
 		return err
 	}
+	if patch.Org.Location, err = p.optString("location"); err != nil {
+		return err
+	}
+	if patch.Org.PaperStatus, err = p.optString("paperStatus"); err != nil {
+		return err
+	}
 	if patch.ExcludeFromAI, err = p.optBool("excludeFromAi"); err != nil {
 		return err
 	}
@@ -278,6 +312,7 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 		fields = append(fields, k)
 	}
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.update", "document", id, map[string]any{"fields": fields})
+	s.afterAccessChange(r, before, d)
 	s.broker.Document("updated", id)
 	if s.ai != nil && patch.ExcludeFromAI.Set && patch.ExcludeFromAI.Value != nil {
 		if *patch.ExcludeFromAI.Value {
@@ -298,6 +333,9 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) error {
 	id := chi.URLParam(r, "id")
+	if err := s.canEditDoc(r, id); err != nil {
+		return err
+	}
 	if err := s.store.TrashDocument(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound("document")
@@ -312,7 +350,8 @@ func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) error {
 
 var validBulkActions = map[string]bool{
 	"delete": true, "move": true, "addTags": true, "removeTags": true, "setCorrespondent": true, "setDocumentType": true,
-	"addEntities": true, "removeEntities": true, "setEntities": true,
+	"addEntities": true, "removeEntities": true, "setEntities": true, "setLocation": true, "setPaperStatus": true,
+	"setSensitivity": true, "setSpace": true,
 }
 
 func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
@@ -324,12 +363,16 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 		EntityIDs       []string `json:"entityIds"`
 		CorrespondentID *string  `json:"correspondentId"`
 		DocumentTypeID  *string  `json:"documentTypeId"`
+		Location        *string  `json:"location"`
+		PaperStatus     *string  `json:"paperStatus"`
+		Sensitivity     string   `json:"sensitivity"`
+		SpaceID         *string  `json:"spaceId"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		return err
 	}
 	if !validBulkActions[body.Action] {
-		return badRequest("action must be one of delete, move, addTags, removeTags, setCorrespondent, setDocumentType, addEntities, removeEntities, setEntities")
+		return badRequest("action must be one of delete, move, addTags, removeTags, setCorrespondent, setDocumentType, addEntities, removeEntities, setEntities, setLocation, setPaperStatus, setSensitivity, setSpace")
 	}
 	if len(body.IDs) == 0 {
 		return badRequest("ids is required")
@@ -343,14 +386,19 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 		}
 		return p
 	}
+	if err := s.checkBulkAccess(r, body.Action, body.Sensitivity, body.SpaceID); err != nil {
+		return err
+	}
 	befores := s.snapshotDocuments(r.Context(), body.IDs, body.Action)
 	n, err := s.store.BulkUpdate(r.Context(), store.BulkAction{
 		IDs: body.IDs, Action: body.Action, FolderID: emptyToNil(body.FolderID), TagIDs: body.TagIDs, EntityIDs: body.EntityIDs,
 		CorrespondentID: emptyToNil(body.CorrespondentID), DocumentTypeID: emptyToNil(body.DocumentTypeID),
+		Location: body.Location, PaperStatus: body.PaperStatus, Sensitivity: body.Sensitivity, SpaceID: body.SpaceID,
 	})
 	if err != nil {
 		return err
 	}
+	s.afterBulkAccess(r, body.Action, body.Sensitivity, body.SpaceID, body.IDs)
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.bulk_"+body.Action, "document", "", map[string]any{"ids": body.IDs, "updated": n})
 	evType := "updated"
 	if body.Action == "delete" {
@@ -366,6 +414,13 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) documentContent(w http.ResponseWriter, r *http.Request) error {
 	id := chi.URLParam(r, "id")
+	d, err := s.loadDocument(r)
+	if err != nil {
+		return err
+	}
+	if err := s.requireContentAccess(r, d); err != nil {
+		return err
+	}
 	text, err := s.store.GetDocumentContent(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("document")
@@ -392,6 +447,9 @@ func (s *Server) documentThumbnail(w http.ResponseWriter, r *http.Request) error
 	case ".jpg", ".jpeg":
 		ctype = "image/jpeg"
 	}
+	if thumbnailLocked(r, d) {
+		return s.serveBlurred(w, r, *d.ThumbnailKey)
+	}
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	return s.serveObject(w, r, *d.ThumbnailKey, ctype, "", d.UpdatedAt)
 }
@@ -401,6 +459,10 @@ func (s *Server) documentPreview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := s.requireContentAccess(r, d); err != nil {
+		return err
+	}
+	s.receiptFor(r, d, "open")
 	key, ctype, name := d.OriginalKey, d.MimeType, d.OriginalFilename
 	if d.HasArchive {
 		key, ctype, name = *d.ArchiveKey, "application/pdf", archiveName(d.OriginalFilename)
@@ -418,6 +480,11 @@ func (s *Server) documentDownload(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	if err := s.requireContentAccess(r, d); err != nil {
+		return err
+	}
+	s.receiptFor(r, d, "download")
+	s.auditDoc(r, "document.download", d, nil)
 	key, ctype, name := d.OriginalKey, d.MimeType, d.OriginalFilename
 	if r.URL.Query().Get("original") != "true" && d.HasArchive {
 		key, ctype, name = *d.ArchiveKey, "application/pdf", archiveName(d.OriginalFilename)
@@ -485,6 +552,9 @@ func (s *Server) restoreDocument(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) reprocessDocument(w http.ResponseWriter, r *http.Request) error {
 	d, err := s.loadDocument(r)
 	if err != nil {
+		return err
+	}
+	if err := s.canEditDoc(r, d.ID); err != nil {
 		return err
 	}
 	if err := s.store.SetDocumentStatus(r.Context(), d.ID, store.StatusPending, nil); err != nil {

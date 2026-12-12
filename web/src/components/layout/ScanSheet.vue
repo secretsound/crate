@@ -1,24 +1,30 @@
 <script setup lang="ts">
-import { Camera, FolderPlus, Upload } from '@lucide/vue'
+import { Camera, FolderPlus, ScanLine, Upload } from '@lucide/vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Dialog from '@/components/ui/Dialog.vue'
 import { useUi } from '@/stores/ui'
+import { useScanners } from '@/queries/capture'
 
 const { t } = useI18n()
 const ui = useUi()
+const scanners = useScanners(() => ui.scanSheetOpen)
+const canScan = computed(() => (scanners.data.value ?? []).some((s) => s.profiles.length > 0))
 
-function pick(action: 'camera' | 'files' | 'folder') {
+function pick(action: 'camera' | 'files' | 'folder' | 'network') {
   ui.scanSheetOpen = false
-  if (action === 'camera') ui.openCamera()
+  if (action === 'network') ui.networkScanOpen = true
+  else if (action === 'camera') ui.openCamera()
   else if (action === 'files') ui.openFilePicker()
   else ui.requestNewFolder()
 }
 
-const options = [
+const options = computed(() => [
   { id: 'camera' as const, icon: Camera, label: 'actions.takePhoto', primary: true },
+  ...(canScan.value ? [{ id: 'network' as const, icon: ScanLine, label: 'capture.scan.menu', primary: false }] : []),
   { id: 'files' as const, icon: Upload, label: 'actions.chooseFiles', primary: false },
   { id: 'folder' as const, icon: FolderPlus, label: 'actions.newFolder', primary: false },
-]
+])
 </script>
 
 <template>

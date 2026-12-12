@@ -22,8 +22,16 @@ func isSeparator(raw string) bool {
 
 var asnPattern = regexp.MustCompile(`(?i)^(?:CRATE[-: ]?)?ASN[-: ]*(\d{1,12})$`)
 
+// asnURLPattern matches the QR payload printed on Crate's labels: a URL or
+// path ending in /asn/<number>.
+var asnURLPattern = regexp.MustCompile(`(?i)^(?:https?://[^/\s]+)?(?:/[^\s?#]*)?/asn/(\d{1,12})/?(?:[?#]\S*)?$`)
+
 func parseASN(raw string) (int64, bool) {
-	m := asnPattern.FindStringSubmatch(strings.TrimSpace(strings.Trim(raw, "\x00")))
+	text := strings.TrimSpace(strings.Trim(raw, "\x00"))
+	m := asnPattern.FindStringSubmatch(text)
+	if m == nil {
+		m = asnURLPattern.FindStringSubmatch(text)
+	}
 	if m == nil {
 		return 0, false
 	}
@@ -32,6 +40,24 @@ func parseASN(raw string) (int64, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+// CoverPrefix starts the payload of a printable cover sheet.
+const CoverPrefix = "CRATE-COVER:"
+
+// ParseCover returns the token of a cover sheet payload (CRATE-COVER:<token>).
+func ParseCover(raw string) (string, bool) {
+	s := strings.TrimSpace(strings.Trim(raw, "\x00"))
+	if len(s) <= len(CoverPrefix) || !strings.EqualFold(s[:len(CoverPrefix)], CoverPrefix) {
+		return "", false
+	}
+	token := strings.ToUpper(strings.TrimSpace(s[len(CoverPrefix):]))
+	for _, r := range token {
+		if !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') {
+			return "", false
+		}
+	}
+	return token, token != ""
 }
 
 // Payment is the structured form of an EPC / GiroCode or a Swiss QR-bill.
@@ -187,12 +213,17 @@ type Piece struct {
 	Pages   []int // 1-based, inclusive of only content pages
 	ASN     *int64
 	Payment json.RawMessage
+	// Cover is the token of the cover sheet this piece follows ("" if none).
+	Cover string
 }
 
-func classify(codes []string) (sep bool, asn *int64, pay json.RawMessage) {
+func classify(codes []string) (sep bool, asn *int64, pay json.RawMessage, cover string) {
 	for _, c := range codes {
 		if isSeparator(c) {
 			sep = true
+		}
+		if tok, ok := ParseCover(c); ok && cover == "" {
+			sep, cover = true, tok // a cover sheet also separates documents
 		}
 		if asn == nil {
 			if n, ok := parseASN(c); ok {
@@ -205,33 +236,37 @@ func classify(codes []string) (sep bool, asn *int64, pay json.RawMessage) {
 			}
 		}
 	}
-	return sep, asn, pay
+	return sep, asn, pay, cover
 }
 
 // Plan decides how a scan splits. rewrite is true when at least one separator
-// page has to be dropped. An ASN or payment code printed on a separator page
-// applies to the document that follows it.
+// or cover page has to be dropped. An ASN or payment code printed on a
+// separator page applies to the document that follows it. A cover sheet's
+// metadata applies to the pages after it up to the next separator.
 func Plan(pages []Page) (pieces []Piece, rewrite bool) {
 	type acc struct {
 		pages []int
 		asn   *int64
 		pay   json.RawMessage
+		cover string
 	}
 	var cur *acc
 	var heldASN *int64
 	var heldPay json.RawMessage
+	var heldCover string
 	flush := func() {
 		if cur == nil || len(cur.pages) == 0 {
 			return
 		}
-		pieces = append(pieces, Piece{Pages: cur.pages, ASN: cur.asn, Payment: cur.pay})
+		pieces = append(pieces, Piece{Pages: cur.pages, ASN: cur.asn, Payment: cur.pay, Cover: cur.cover})
 		cur = nil
 	}
 	for i, page := range pages {
-		sep, asn, pay := classify(page.Codes)
+		sep, asn, pay, cover := classify(page.Codes)
 		if sep {
 			rewrite = true
 			flush()
+			heldCover = cover
 			if asn != nil {
 				heldASN = asn
 			}
@@ -242,6 +277,10 @@ func Plan(pages []Page) (pieces []Piece, rewrite bool) {
 		}
 		if cur == nil {
 			cur = &acc{}
+		}
+		if heldCover != "" && cur.cover == "" {
+			cur.cover = heldCover
+			heldCover = ""
 		}
 		if heldASN != nil && cur.asn == nil {
 			cur.asn = heldASN

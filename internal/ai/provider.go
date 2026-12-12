@@ -27,6 +27,15 @@ type Completion struct {
 	Messages  []Message
 	JSON      bool
 	MaxTokens int
+	// Images are attached to the last user message for vision models. Only
+	// OCR routing uses this.
+	Images []Image
+}
+
+// Image is one picture sent to a vision model.
+type Image struct {
+	MIME string // image/jpeg, image/png, image/webp or image/gif
+	Data []byte
 }
 
 // Provider talks to one model endpoint.

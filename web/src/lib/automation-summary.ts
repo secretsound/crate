@@ -129,6 +129,12 @@ function whenPhrase(rule: AutomationInput, names: SummaryNames, t: SummaryT): st
       return call(t, 'automations.summary.backup')
     case 'storage.low':
       return call(t, 'automations.summary.storage')
+    case 'integrity.failed':
+      return call(t, 'automations.summary.integrity')
+    case 'gap.detected':
+      return call(t, 'automations.summary.gap')
+    case 'retention.due':
+      return call(t, 'automations.summary.retention')
     default:
       return call(t, 'automations.summary.updated')
   }

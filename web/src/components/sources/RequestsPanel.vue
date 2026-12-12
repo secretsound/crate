@@ -16,6 +16,7 @@ import { BASE_PATH } from '@/lib/base'
 import { notify, notifyError, notifySuccess } from '@/lib/notify'
 import { qk, queryClient } from '@/queries'
 
+import SourceAccessFields from '@/components/access/SourceAccessFields.vue'
 const { t } = useI18n()
 const list = useQuery({ queryKey: qk.fileRequests, queryFn: () => api.sources.requests.list() })
 
@@ -157,6 +158,7 @@ async function copy(url: string) {
             </div>
             <p v-if="req.message" class="mt-1 text-sm text-muted-foreground">{{ req.message }}</p>
             <p class="mt-2 break-all font-mono text-xs text-muted-foreground">{{ linkUrl(req.token) }}</p>
+            <SourceAccessFields kind="request" :id="req.id" />
             <div class="mt-3 flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" @click="copy(linkUrl(req.token))"><Copy /> {{ t('sources.scanners.copy') }}</Button>
               <a :href="linkUrl(req.token)" target="_blank" rel="noreferrer" class="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-hover">

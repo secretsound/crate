@@ -2,6 +2,7 @@
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, VisuallyHidden } from 'reka-ui'
 import {
   ArrowRight,
+  CalendarRange,
   FileText,
   Folder,
   FolderPlus,
@@ -91,6 +92,7 @@ const staticItems = computed<PaletteItem[]>(() => [
   { id: 'p-search', group: 'pages', label: t('nav.search'), icon: Search, run: () => go('/search') },
   { id: 'p-ask', group: 'pages', label: t('nav.ask'), icon: MessageCircle, keywords: 'chat ask archive ai', run: () => go('/ask') },
   ...navPages.value,
+  { id: 'p-year', group: 'pages', label: t('smart.year.navTitle'), icon: CalendarRange, keywords: 'recap annual summary spend wrapped statistics', run: () => go(`/year-in-review/${new Date().getFullYear()}`) },
   { id: 'p-settings', group: 'pages', label: t('nav.settings'), icon: Settings, keywords: 'preferences theme accent password account', run: () => go('/settings') },
 ])
 
@@ -106,6 +108,7 @@ const NAV_KEYWORDS: Record<string, string> = {
   automations: 'rules workflows',
   fields: 'custom fields metadata',
   duplicates: 'dupes similar',
+  gaps: 'missing documents statements renewals overdue',
   notifications: 'destinations push email webhook ntfy',
   'api-tokens': 'api tokens mcp connect claude bearer scripts keys',
   ai: 'ai models ollama openai anthropic embedding matching thresholds assistant',

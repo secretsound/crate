@@ -307,6 +307,12 @@ func (m *Manager) consume(ctx context.Context, acc *Account, rule *Rule, msg *Me
 		DocumentTypeID:  rule.DocumentTypeID,
 		Notes:           msg.Summary(),
 	}
+	if owner, space := m.ing.Store().SourceAccess(ctx, "email_accounts", acc.ID); space != nil {
+		opts.SpaceID = space
+		if owner != nil {
+			opts.OwnerID = owner
+		}
+	}
 	opts.TagIDs = m.resolveTags(ctx, &rule.RuleConfig, msg)
 	if opts.CorrespondentID == nil && rule.CorrespondentFromSender {
 		opts.CorrespondentID = m.senderCorrespondent(ctx, msg)
