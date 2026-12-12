@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { ChevronsUpDown } from '@lucide/vue'
-import { ref, type HTMLAttributes } from 'vue'
+import { type HTMLAttributes } from 'vue'
 import PopoverContent from '@/components/ui/PopoverContent.vue'
 import ListboxPicker from './ListboxPicker.vue'
 import type { PickerOption } from '@/components/documents/types'
@@ -19,8 +19,8 @@ const props = defineProps<{
   hideChevron?: boolean
 }>()
 const model = defineModel<string | null | string[]>()
+const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ create: [name: string]; change: [value: string | null | string[]] }>()
-const open = ref(false)
 
 function onUpdate(v: string | null | string[] | undefined) {
   model.value = v ?? null

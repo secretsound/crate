@@ -10,10 +10,16 @@ import Input from '@/components/ui/Input.vue'
 import Switch from '@/components/ui/Switch.vue'
 import Textarea from '@/components/ui/Textarea.vue'
 import PickerPopover from '@/components/common/PickerPopover.vue'
+import CustomFields from './CustomFields.vue'
+import RelationsPanel from './RelationsPanel.vue'
+import VersionsPanel from './VersionsPanel.vue'
 import TagPill from './TagPill.vue'
 import MetaField from './MetaField.vue'
 import StatusBadge from './StatusBadge.vue'
 import { useDocLookups } from './useDocLookups'
+import EntityPicker from '@/components/common/EntityPicker.vue'
+import EntityChips from './EntityChips.vue'
+import { docEntityIds } from '@/lib/entities'
 import {
   useCorrespondentOptions,
   useDocumentTypeOptions,
@@ -32,6 +38,7 @@ const folderOptions = useFolderOptions()
 const tagOptions = useTagOptions()
 const correspondentOptions = useCorrespondentOptions()
 const typeOptions = useDocumentTypeOptions()
+const entityIds = computed(() => docEntityIds(props.doc))
 
 const saving = ref(false)
 const showSaved = ref(false)
@@ -180,6 +187,33 @@ const folderPath = computed(() => look.folder(props.doc))
         </PickerPopover>
       </MetaField>
 
+      <MetaField :label="t('terms.to')">
+        <PickerPopover
+          :model-value="doc.toCorrespondentId ?? null"
+          :options="correspondentOptions"
+          :label="t('terms.to')"
+          allow-clear
+          @change="save({ toCorrespondentId: ($event as string | null) ?? null })"
+        >
+          <span class="truncate">{{ correspondentOptions.find((o) => o.id === doc.toCorrespondentId)?.label ?? t('common.none') }}</span>
+        </PickerPopover>
+      </MetaField>
+
+      <MetaField :label="t('document.entities')" :hint="t('document.entitiesHint')">
+        <div class="flex min-h-8 flex-wrap items-center gap-1 py-1 pl-1 pointer-coarse:min-h-11">
+          <EntityChips :ids="entityIds" removable size="md" @remove="save({ entityIds: entityIds.filter((id) => id !== $event) })" />
+          <EntityPicker
+            :model-value="entityIds"
+            :label="t('entities.select')"
+            hide-chevron
+            trigger-class="w-auto min-h-6 h-6 px-1.5 text-xs text-muted-foreground border border-dashed border-border-strong pointer-coarse:min-h-8"
+            @change="save({ entityIds: $event })"
+          >
+            <Plus class="size-3" /> {{ entityIds.length ? '' : t('entities.select') }}
+          </EntityPicker>
+        </div>
+      </MetaField>
+
       <MetaField :label="t('terms.date')" :hint="t('terms.dateHint')" for="doc-date">
         <Input
           id="doc-date"
@@ -241,6 +275,10 @@ const folderPath = computed(() => look.folder(props.doc))
         <dd class="truncate font-mono text-xs text-muted-foreground" :title="doc.checksum">{{ doc.checksum.slice(0, 16) }}…</dd>
       </dl>
     </section>
+
+    <CustomFields :doc="doc" />
+    <RelationsPanel :doc-id="doc.id" />
+    <VersionsPanel :doc-id="doc.id" />
 
     <section class="flex flex-col gap-2">
       <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download>

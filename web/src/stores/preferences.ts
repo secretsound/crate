@@ -11,6 +11,7 @@ export const TABLE_COLUMNS = [
   'from',
   'kind',
   'tags',
+  'entities',
   'folder',
   'documentDate',
   'createdAt',
@@ -20,7 +21,7 @@ export const TABLE_COLUMNS = [
   'status',
 ] as const
 export type TableColumn = (typeof TABLE_COLUMNS)[number]
-export const DEFAULT_COLUMNS: TableColumn[] = ['from', 'kind', 'tags', 'documentDate', 'createdAt']
+export const DEFAULT_COLUMNS: TableColumn[] = ['from', 'kind', 'tags', 'entities', 'documentDate', 'createdAt']
 
 const raw = { serializer: { read: (v: string) => v, write: (v: string) => v } }
 
@@ -31,6 +32,7 @@ export const usePreferences = defineStore('preferences', () => {
   const viewByLocation = useLocalStorage<Record<string, ViewMode>>('crate:views', {})
   const layoutByLocation = useLocalStorage<Record<string, Layout>>('crate:layouts', {})
   const tableColumns = useLocalStorage<TableColumn[]>('crate:columns', [...DEFAULT_COLUMNS])
+  const fieldColumns = useLocalStorage<string[]>('crate:field-columns', [])
   const expandedFolders = useLocalStorage<string[]>('crate:expanded-folders', [])
   const checklistDismissed = useLocalStorage('crate:checklist-dismissed', false)
   const installDismissed = useLocalStorage('crate:install-done', false)
@@ -85,6 +87,7 @@ export const usePreferences = defineStore('preferences', () => {
     isDark,
     sidebarCollapsed,
     tableColumns,
+    fieldColumns,
     expandedFolders,
     checklistDismissed,
     installDismissed,

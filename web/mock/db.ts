@@ -370,9 +370,18 @@ export function resetDb(opts: { needsSetup?: boolean } = {}): Db {
   return db
 }
 
+type DocumentEnricher = (record: DocRecord, doc: Document) => Document
+let enrichDocument: DocumentEnricher | null = null
+
+/** Lets the organize mock add review, field, and relation data without an import cycle. */
+export function onDocument(fn: DocumentEnricher) {
+  enrichDocument = fn
+}
+
 export function toDocument(d: DocRecord): Document {
   const { kind: _kind, content: _content, deletedAt: _deletedAt, bytes: _bytes, ...doc } = d
-  return { ...doc, tagIds: [...doc.tagIds] }
+  const base = { ...doc, tagIds: [...doc.tagIds] }
+  return enrichDocument ? enrichDocument(d, base) : base
 }
 
 export function liveDocs(): DocRecord[] {

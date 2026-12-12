@@ -13,6 +13,8 @@ import DropdownMenuContent from '@/components/ui/DropdownMenuContent.vue'
 import { menuItemClass, menuLabelClass } from '@/components/ui/menu-styles'
 import DocumentThumb from './DocumentThumb.vue'
 import TagPill from './TagPill.vue'
+import EntityChips from './EntityChips.vue'
+import { docEntityIds } from '@/lib/entities'
 import StatusBadge from './StatusBadge.vue'
 import ContextMenu from './ContextMenu.vue'
 import { useDocLookups } from './useDocLookups'
@@ -20,6 +22,8 @@ import type { Selection } from '@/composables/useSelection'
 import { useDocumentMenu } from '@/composables/useDocumentMenu'
 import { TABLE_COLUMNS, usePreferences, type TableColumn } from '@/stores/preferences'
 import { formatBytes, formatDate } from '@/lib/format'
+import { formatFieldValue } from '@/lib/field-query'
+import { useFields } from '@/queries'
 import { startDocumentDrag } from '@/lib/dnd'
 import { cn } from '@/lib/utils'
 
@@ -51,6 +55,7 @@ const WIDTHS: Record<TableColumn, string> = {
   from: 'minmax(120px, 1.1fr)',
   kind: 'minmax(100px, 0.9fr)',
   tags: 'minmax(140px, 1.3fr)',
+  entities: 'minmax(120px, 1fr)',
   folder: 'minmax(120px, 1fr)',
   documentDate: '118px',
   createdAt: '118px',
@@ -63,6 +68,7 @@ const LABELS: Record<TableColumn, string> = {
   from: 'terms.from',
   kind: 'terms.kind',
   tags: 'terms.tags',
+  entities: 'terms.entities',
   folder: 'terms.folder',
   documentDate: 'terms.date',
   createdAt: 'terms.added',
@@ -77,8 +83,15 @@ const SORTABLE: Partial<Record<TableColumn | 'title', 'title' | 'documentDate' |
   createdAt: 'createdAt',
 }
 
-const gridTemplate = computed(() => ['40px', 'minmax(240px, 3fr)', ...columns.value.map((c) => WIDTHS[c])].join(' '))
-const minWidth = computed(() => 280 + columns.value.length * 120)
+const fieldDefs = useFields()
+const fieldCols = computed(() => {
+  const wanted = new Set(prefs.fieldColumns)
+  return (fieldDefs.data.value ?? []).filter((f) => wanted.has(f.key))
+})
+const gridTemplate = computed(() =>
+  ['40px', 'minmax(240px, 3fr)', ...columns.value.map((c) => WIDTHS[c]), ...fieldCols.value.map(() => 'minmax(120px, 1fr)')].join(' '),
+)
+const minWidth = computed(() => 280 + columns.value.length * 120 + fieldCols.value.length * 120)
 
 const virtualizer = useVirtualizer(
   computed(() => ({
@@ -114,6 +127,19 @@ function toggleColumn(col: TableColumn, on: boolean) {
   if (on) set.add(col)
   else set.delete(col)
   prefs.tableColumns = TABLE_COLUMNS.filter((c) => set.has(c))
+}
+
+function toggleField(key: string, on: boolean) {
+  const set = new Set(prefs.fieldColumns)
+  if (on) set.add(key)
+  else set.delete(key)
+  prefs.fieldColumns = [...set]
+}
+
+function fieldText(doc: Document, id: string) {
+  const value = doc.fields?.[id]
+  if (typeof value === 'boolean') return value ? t('common.yes') : t('common.no')
+  return formatFieldValue(value, locale.value)
 }
 
 function onRowClick(doc: Document, e: MouseEvent) {
@@ -179,6 +205,7 @@ const headerChecked = computed<boolean | 'indeterminate'>({
               </button>
               <span v-else>{{ t(LABELS[col]) }}</span>
             </div>
+            <div v-for="field in fieldCols" :key="field.id" role="columnheader" class="truncate px-2">{{ field.name }}</div>
             <div class="absolute top-1 right-2">
               <DropdownMenuRoot>
                 <DropdownMenuTrigger
@@ -199,6 +226,17 @@ const headerChecked = computed<boolean | 'indeterminate'>({
                   >
                     <span class="flex-1">{{ t(LABELS[col]) }}</span>
                     <Check v-if="prefs.tableColumns.includes(col)" class="text-primary-text!" />
+                  </DropdownMenuCheckboxItem>
+                  <DropdownMenuCheckboxItem
+                    v-for="field in fieldDefs.data.value ?? []"
+                    :key="field.id"
+                    :model-value="prefs.fieldColumns.includes(field.key)"
+                    :class="menuItemClass"
+                    @update:model-value="toggleField(field.key, !!$event)"
+                    @select.prevent
+                  >
+                    <span class="flex-1">{{ field.name }}</span>
+                    <Check v-if="prefs.fieldColumns.includes(field.key)" class="text-primary-text!" />
                   </DropdownMenuCheckboxItem>
                 </DropdownMenuContent>
               </DropdownMenuRoot>
@@ -226,6 +264,7 @@ const headerChecked = computed<boolean | 'indeterminate'>({
                 cn(
                   'absolute inset-x-0 grid cursor-default items-center border-b border-border text-[13px] transition-colors',
                   selection.isSelected(docs[vr.index]!.id) ? 'bg-primary-soft' : 'hover:bg-hover/60',
+                  docs[vr.index]!.supersededBy && 'opacity-60',
                 )
               "
               :style="{ height: `${ROW}px`, transform: `translateY(${vr.start}px)`, gridTemplateColumns: gridTemplate }"
@@ -250,6 +289,7 @@ const headerChecked = computed<boolean | 'indeterminate'>({
                   >{{ docs[vr.index]!.title || docs[vr.index]!.originalFilename }}</a
                 >
                 <StatusBadge :status="docs[vr.index]!.status" hide-ready />
+                <span v-if="docs[vr.index]!.supersededBy" class="shrink-0 text-[11px] text-muted-foreground">{{ t('document.superseded') }}</span>
               </div>
               <div v-for="col in columns" :key="col" role="cell" class="min-w-0 truncate px-2 text-muted-foreground">
                 <template v-if="col === 'from'">{{ look.correspondent(docs[vr.index]!) }}</template>
@@ -262,6 +302,7 @@ const headerChecked = computed<boolean | 'indeterminate'>({
                     :color="tag.color"
                   />
                 </div>
+                <EntityChips v-else-if="col === 'entities'" :ids="docEntityIds(docs[vr.index]!)" :max="2" class="flex-nowrap overflow-hidden" />
                 <template v-else-if="col === 'folder'">{{ look.folder(docs[vr.index]!) }}</template>
                 <span v-else-if="col === 'documentDate'" class="tabular">{{
                   formatDate(docs[vr.index]!.documentDate, locale)
@@ -271,6 +312,9 @@ const headerChecked = computed<boolean | 'indeterminate'>({
                 <span v-else-if="col === 'pages'" class="tabular">{{ docs[vr.index]!.pageCount ?? '' }}</span>
                 <span v-else-if="col === 'asn'" class="font-mono text-xs">{{ docs[vr.index]!.asn ?? '' }}</span>
                 <StatusBadge v-else-if="col === 'status'" :status="docs[vr.index]!.status" />
+              </div>
+              <div v-for="field in fieldCols" :key="field.id" role="cell" class="min-w-0 truncate px-2 text-muted-foreground">
+                {{ fieldText(docs[vr.index]!, field.id) }}
               </div>
             </div>
           </div>

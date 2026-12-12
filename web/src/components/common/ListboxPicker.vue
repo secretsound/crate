@@ -139,7 +139,8 @@ function onKeydown(e: KeyboardEvent) {
       >
         <template v-if="row.kind === 'option'">
           <span :style="{ width: `${(row.option.depth ?? 0) * 12}px` }" class="shrink-0" />
-          <span v-if="row.option.color" class="size-2.5 shrink-0 rounded-full" :style="{ background: row.option.color }" />
+          <component :is="row.option.icon" v-if="row.option.icon" class="size-3.5 shrink-0" :style="{ color: row.option.color }" />
+          <span v-else-if="row.option.color" class="size-2.5 shrink-0 rounded-full" :style="{ background: row.option.color }" />
           <span class="min-w-0 flex-1 truncate">{{ row.option.label }}</span>
           <span v-if="row.option.hint" class="shrink-0 text-xs text-subtle-foreground">{{ row.option.hint }}</span>
           <Check v-if="selectedSet.has(row.option.id)" class="size-4 shrink-0 text-primary-text" />

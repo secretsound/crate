@@ -29,7 +29,7 @@ function onUpdate(v: unknown) {
           cn(
             'inline-flex items-center justify-center gap-1.5 rounded-md font-medium text-muted-foreground transition-colors',
             'hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-surface-raised',
-            'disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4',
+            'shrink-0 whitespace-nowrap disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4',
             size === 'sm' ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-[13px]',
             iconOnly && (size === 'sm' ? 'w-7 px-0' : 'w-8 px-0'),
           )

@@ -116,7 +116,12 @@ async function copyText() {
         </div>
       </header>
 
-      <div class="flex min-h-0 flex-1">
+      <div v-if="doc?.supersededBy" class="flex items-center justify-between gap-3 border-b border-border bg-muted px-4 py-2 text-sm">
+        <span>{{ t('document.superseded') }}</span>
+        <RouterLink :to="`/documents/${doc.supersededBy}`" class="font-medium text-primary-text hover:underline">{{ t('document.newerVersion') }}</RouterLink>
+      </div>
+
+      <div class="flex min-h-0 flex-1" :class="doc?.supersededBy && 'opacity-80'">
         <TabsRoot v-model="tab" class="flex min-w-0 flex-1 flex-col" :unmount-on-hide="false">
           <div class="flex h-12 shrink-0 items-center border-b border-border px-3 md:px-4">
             <TabsList>

@@ -1,6 +1,7 @@
 import * as api from '@/api'
 import type { Document, DocumentPatch, Folder, ID } from '@/api'
 import { i18n } from '@/i18n'
+import { docEntityIds } from '@/lib/entities'
 import { deferredDelete, notifyError, notifyUndo, notify } from '@/lib/notify'
 import { queryClient as qc } from '@/queries/client'
 import { qk } from '@/queries/keys'
@@ -133,6 +134,20 @@ export function removeTags(ids: ID[], tagIds: ID[]) {
   return optimistic(
     () => patchDocuments(qc, ids, (d) => ({ ...d, tagIds: d.tagIds.filter((x) => !tagIds.includes(x)) })),
     () => api.documents.bulk({ ids, action: 'removeTags', tagIds }),
+  )
+}
+
+export function addEntities(ids: ID[], entityIds: ID[]) {
+  return optimistic(
+    () => patchDocuments(qc, ids, (d) => ({ ...d, entityIds: [...new Set([...docEntityIds(d), ...entityIds])] })),
+    () => api.documents.bulk({ ids, action: 'addEntities', entityIds }),
+  )
+}
+
+export function removeEntities(ids: ID[], entityIds: ID[]) {
+  return optimistic(
+    () => patchDocuments(qc, ids, (d) => ({ ...d, entityIds: docEntityIds(d).filter((x) => !entityIds.includes(x)) })),
+    () => api.documents.bulk({ ids, action: 'removeEntities', entityIds }),
   )
 }
 

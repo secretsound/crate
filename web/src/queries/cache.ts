@@ -1,5 +1,6 @@
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/vue-query'
 import type { Document, DocumentList, DocumentListParams, ID } from '@/api'
+import { hasAllEntities } from '@/lib/entities'
 import { qk } from './keys'
 
 type ListData = InfiniteData<DocumentList, string | null>
@@ -13,6 +14,12 @@ export function matchesListParams(doc: Document, p: DocumentListParams): boolean
   if (p.correspondentId && doc.correspondentId !== p.correspondentId) return false
   if (p.documentTypeId && doc.documentTypeId !== p.documentTypeId) return false
   if (p.status && doc.status !== p.status) return false
+  if (p.needsReview && !doc.needsReview) return false
+  if (p.entity?.length && !hasAllEntities(doc, p.entity)) return false
+  if (p.toCorrespondentId && doc.toCorrespondentId !== p.toCorrespondentId) return false
+  if (p.duplicates && !doc.possibleDuplicateOf) return false
+  if (p.hideSuperseded && doc.supersededBy) return false
+  if (p.missingFields && !(doc.missingFields?.length)) return false
   return true
 }
 

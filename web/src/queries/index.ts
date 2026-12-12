@@ -135,3 +135,61 @@ export function useSystemStatus(enabled: MaybeRefOrGetter<boolean> = true) {
 export function useFields() {
   return useQuery({ queryKey: qk.fields, queryFn: api.fields.list, select: (d) => d.items, staleTime: 60_000 })
 }
+
+export function useKindFields(id: MaybeRefOrGetter<ID | null | undefined>) {
+  return useQuery({
+    queryKey: computed(() => qk.kindFields(toValue(id) ?? '')),
+    queryFn: () => api.fields.forKind(toValue(id)!),
+    select: (d) => d.items,
+    enabled: () => !!toValue(id),
+  })
+}
+
+export function useEntities() {
+  return useQuery({ queryKey: qk.entities, queryFn: api.entities.list, select: (d) => d.items, staleTime: 60_000 })
+}
+
+export function useSavedViews() {
+  return useQuery({
+    queryKey: qk.savedViews,
+    queryFn: () => api.savedViews.list(true),
+    select: (d) => d.items,
+    staleTime: 30_000,
+  })
+}
+
+export function usePages(id: MaybeRefOrGetter<ID | undefined>) {
+  return useQuery({
+    queryKey: computed(() => qk.pages(toValue(id) ?? '')),
+    queryFn: () => api.documents.pages(toValue(id)!),
+    select: (d) => d.items,
+    enabled: () => !!toValue(id),
+  })
+}
+
+export function useVersions(id: MaybeRefOrGetter<ID | undefined>) {
+  return useQuery({
+    queryKey: computed(() => qk.versions(toValue(id) ?? '')),
+    queryFn: () => api.documents.versions(toValue(id)!),
+    select: (d) => d.items,
+    enabled: () => !!toValue(id),
+  })
+}
+
+export function useRelations(id: MaybeRefOrGetter<ID | undefined>) {
+  return useQuery({
+    queryKey: computed(() => qk.relations(toValue(id) ?? '')),
+    queryFn: () => api.documents.relations(toValue(id)!),
+    select: (d) => d.items,
+    enabled: () => !!toValue(id),
+  })
+}
+
+export function useSourcesStatus(enabled: MaybeRefOrGetter<boolean> = true) {
+  return useQuery({
+    queryKey: qk.sourcesStatus,
+    queryFn: () => api.sources.status(),
+    enabled: () => toValue(enabled),
+    retry: false,
+  })
+}

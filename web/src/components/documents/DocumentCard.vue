@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 import type { Document } from '@/api'
 import DocumentThumb from './DocumentThumb.vue'
 import TagPill from './TagPill.vue'
+import EntityChips from './EntityChips.vue'
+import { docEntityIds } from '@/lib/entities'
 import StatusBadge from './StatusBadge.vue'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -23,6 +25,7 @@ const { t, locale } = useI18n()
 const date = computed(() => formatDate(props.doc.documentDate ?? props.doc.createdAt, locale.value))
 const visibleTags = computed(() => props.lookups?.tags?.slice(0, 2) ?? [])
 const extraTags = computed(() => Math.max(0, (props.lookups?.tags?.length ?? 0) - 2))
+const entityIds = computed(() => docEntityIds(props.doc))
 </script>
 
 <template>
@@ -31,6 +34,7 @@ const extraTags = computed(() => Math.max(0, (props.lookups?.tags?.length ?? 0) 
       cn(
         'group relative flex flex-col overflow-hidden rounded-lg border bg-card transition-[border-color,box-shadow] duration-150',
         selected ? 'border-ring ring-2 ring-ring/30' : 'border-border hover:border-border-strong hover:shadow-md',
+        doc.supersededBy && 'opacity-60',
       )
     "
   >
@@ -58,6 +62,7 @@ const extraTags = computed(() => Math.max(0, (props.lookups?.tags?.length ?? 0) 
     </div>
     <div :class="cn('flex min-w-0 flex-col gap-1', compact ? 'p-2' : 'p-2.5')">
       <div class="truncate text-[13px] font-medium leading-snug" :title="doc.title">{{ doc.title || doc.originalFilename }}</div>
+      <div v-if="doc.supersededBy" class="text-[11px] text-muted-foreground">{{ t('document.superseded') }}</div>
       <div class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
         <span v-if="lookups?.correspondentName" class="truncate">{{ lookups.correspondentName }}</span>
         <span v-if="lookups?.correspondentName" aria-hidden="true">·</span>
@@ -67,6 +72,7 @@ const extraTags = computed(() => Math.max(0, (props.lookups?.tags?.length ?? 0) 
         <TagPill v-for="tag in visibleTags" :key="tag.id" :name="tag.name" :color="tag.color" class="min-w-0" />
         <span v-if="extraTags" class="text-[11px] text-muted-foreground">+{{ extraTags }}</span>
       </div>
+      <EntityChips v-if="!compact && entityIds.length" :ids="entityIds" :max="2" class="flex-nowrap overflow-hidden" />
     </div>
   </div>
 </template>

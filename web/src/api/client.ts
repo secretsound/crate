@@ -24,7 +24,7 @@ export class ApiError extends Error {
 }
 
 export type QueryValue = string | number | boolean | null | undefined
-export type Query = Record<string, QueryValue>
+export type Query = Record<string, QueryValue | readonly QueryValue[]>
 
 export interface RequestOptions {
   query?: Query
@@ -54,8 +54,11 @@ export function apiUrl(path: string, query?: Query): string {
   if (!query) return url
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
-    if (value === undefined || value === null || value === '' || value === false) continue
-    params.append(key, String(value))
+    const list = Array.isArray(value) ? value : [value]
+    for (const item of list) {
+      if (item === undefined || item === null || item === '' || item === false) continue
+      params.append(key, String(item))
+    }
   }
   const qs = params.toString()
   return qs ? `${url}?${qs}` : url

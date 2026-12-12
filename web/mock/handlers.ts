@@ -33,8 +33,10 @@ import { emitDocument, emitJob } from './events'
 import { generatePdf } from './pdf'
 import { hashStr, int, mulberry32 } from './rand'
 import { registerAutomationRoutes } from './automations'
+import { registerSourceRoutes } from './sources'
 import { registerGraphRoutes } from './graph'
 import { registerAIRoutes } from './ai'
+import { applyOrganizeFilters, bulkEntities, fieldSorted, patchOrganize, reviewCount, tryOrganize } from './organize'
 import { search } from './search'
 import { generateThumbnail } from './thumb'
 
@@ -170,12 +172,13 @@ function listDocuments(url: URL): Response {
   if (folderId) docs = docs.filter((d) => d.folderId === folderId)
   if (q.get('unfiled') === 'true' || q.get('unfiled') === '1') docs = docs.filter((d) => d.folderId === null)
   if (q.get('inbox') === 'true' || q.get('inbox') === '1') docs = docs.filter((d) => d.folderId === null && d.tagIds.length === 0)
-  const tagId = q.get('tagId')
+  const tagId = q.get('tagId') || q.get('tag')
   if (tagId) docs = docs.filter((d) => d.tagIds.includes(tagId))
-  const correspondentId = q.get('correspondentId')
+  const correspondentId = q.get('correspondentId') || q.get('from')
   if (correspondentId) docs = docs.filter((d) => d.correspondentId === correspondentId)
-  const documentTypeId = q.get('documentTypeId')
+  const documentTypeId = q.get('documentTypeId') || q.get('kind')
   if (documentTypeId) docs = docs.filter((d) => d.documentTypeId === documentTypeId)
+  docs = applyOrganizeFilters(docs, q)
   const status = q.get('status')
   if (status) {
     if (!STATUSES.includes(status as DocumentStatus)) throw bad('Invalid status')
@@ -183,7 +186,11 @@ function listDocuments(url: URL): Response {
   }
 
   const sort = (q.get('sort') || '-createdAt') as DocumentSort
-  if (!SORTS.includes(sort)) throw bad('Invalid sort')
+  const byField = fieldSorted(docs, sort)
+  if (byField) {
+    docs = byField
+  } else if (!SORTS.includes(sort)) throw bad('Invalid sort')
+  if (!byField) {
   const desc = sort.startsWith('-')
   const field = (desc ? sort.slice(1) : sort) as 'createdAt' | 'title' | 'documentDate'
   docs.sort((a, b) => {
@@ -199,6 +206,7 @@ function listDocuments(url: URL): Response {
     } else c = a.createdAt.localeCompare(b.createdAt)
     return (desc ? -c : c) || (desc ? b.id.localeCompare(a.id) : a.id.localeCompare(b.id))
   })
+  }
 
   const limitRaw = Number(q.get('limit') ?? 50)
   const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(1, Math.floor(limitRaw))) : 50
@@ -406,6 +414,8 @@ async function patchDocument(req: Request, id: string): Promise<Response> {
     if (typeof body.excludeFromAi !== 'boolean') throw bad('excludeFromAi must be a boolean')
     d.excludeFromAi = body.excludeFromAi
   }
+  const orgError = patchOrganize(d, body)
+  if (orgError) throw bad(orgError)
   touch(d)
   emitDocument('updated', d.id)
   return json(toDocument(d))
@@ -416,7 +426,17 @@ function trashDoc(d: DocRecord): void {
   emitDocument('deleted', d.id)
 }
 
-const BULK_ACTIONS: BulkAction[] = ['delete', 'move', 'addTags', 'removeTags', 'setCorrespondent', 'setDocumentType']
+const BULK_ACTIONS: BulkAction[] = [
+  'delete',
+  'move',
+  'addTags',
+  'removeTags',
+  'setCorrespondent',
+  'setDocumentType',
+  'addEntities',
+  'removeEntities',
+  'setEntities',
+]
 
 async function bulk(req: Request): Promise<Response> {
   const body = await readJson(req)
@@ -454,6 +474,19 @@ async function bulk(req: Request): Promise<Response> {
     case 'setDocumentType': {
       const documentTypeId = refField(body, 'documentTypeId', documentTypeExists) ?? null
       apply = (d) => (d.documentTypeId = documentTypeId)
+      break
+    }
+    case 'addEntities':
+    case 'removeEntities':
+    case 'setEntities': {
+      const entityIds = body.entityIds
+      if (!Array.isArray(entityIds) || entityIds.some((x) => typeof x !== 'string')) throw bad('entityIds must be an array of ids')
+      bulkEntities(
+        docs.map((d) => d.id),
+        action,
+        entityIds as string[],
+      )
+      apply = () => {}
       break
     }
   }
@@ -764,12 +797,37 @@ route('POST', '/users', async (req) => {
     id: `usr_${++db.seq.id}`,
     username,
     displayName: String(body.displayName ?? '') || username,
-    email: '',
+    email: String(body.email ?? ''),
     role: body.role === 'admin' ? 'admin' : 'member',
     createdAt: now(),
   }
   db.users.push(user)
   return json(user, 201)
+})
+route('PATCH', '/users/:id', async (req, _url, [id]) => {
+  const user = db.users.find((u) => u.id === id) as (User & { disabled?: boolean }) | undefined
+  if (!user) throw new HttpError(404, 'not_found', 'user not found')
+  const body = await readJson(req)
+  const next = { ...user }
+  if (typeof body.displayName === 'string') next.displayName = body.displayName.trim() || user.displayName
+  if (typeof body.email === 'string') next.email = body.email.trim()
+  if (body.role === 'admin' || body.role === 'member') next.role = body.role
+  if (typeof body.disabled === 'boolean') {
+    if (body.disabled && id === db.session?.id) throw bad('you cannot disable your own account')
+    next.disabled = body.disabled
+  }
+  const admins = db.users.filter((u) => u.id !== id && u.role === 'admin' && !(u as { disabled?: boolean }).disabled)
+  if ((next.role !== 'admin' || next.disabled) && !admins.length) {
+    throw new HttpError(409, 'last_admin', 'at least one enabled admin is required')
+  }
+  Object.assign(user, next)
+  return json(user)
+})
+route('POST', '/users/:id/password', async (req, _url, [id]) => {
+  if (!db.users.some((u) => u.id === id)) throw new HttpError(404, 'not_found', 'user not found')
+  const password = String((await readJson(req)).password ?? '')
+  if (password.length < 8) throw bad('password must be at least 8 characters')
+  return noContent()
 })
 
 route('GET', '/documents', (_req, url) => listDocuments(url))
@@ -844,6 +902,7 @@ route('GET', '/stats', () => {
   const stats: Stats = {
     documents: live.length,
     inbox: live.filter((d) => d.folderId === null && d.tagIds.length === 0).length,
+    needsReview: reviewCount(),
     processing: live.filter((d) => d.status === 'pending' || d.status === 'processing').length,
     storageBytes: live.reduce((s, d) => s + d.size, 0),
     tags: db.tags.length,
@@ -859,6 +918,7 @@ route('PATCH', '/settings', async (req) => {
 })
 
 registerAutomationRoutes(route, { bad, notFound, forbidden })
+registerSourceRoutes(route, { json, bad, forbidden, noContent })
 registerGraphRoutes(route, { notFound })
 registerAIRoutes(route, { json, bad, notFound, forbidden })
 
@@ -885,6 +945,8 @@ export async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url)
   const path = url.pathname.slice(API_PREFIX.length).replace(/\/+$/, '') || '/'
   try {
+    const organized = await tryOrganize(req, url, path)
+    if (organized) return organized
     let pathMatched = false
     for (const r of routes) {
       const m = r.pattern.exec(path)

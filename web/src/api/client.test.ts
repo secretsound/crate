@@ -25,6 +25,9 @@ describe('apiUrl', () => {
       '/api/v1/documents?q=a+b&folderId=3',
     )
     expect(apiUrl('/me')).toBe('/api/v1/me')
+    expect(apiUrl('/documents', { needsReview: true, field: ['due_date:lte:+30d', 'amount:gte:100'] })).toBe(
+      '/api/v1/documents?needsReview=true&field=due_date%3Alte%3A%2B30d&field=amount%3Agte%3A100',
+    )
   })
 })
 
