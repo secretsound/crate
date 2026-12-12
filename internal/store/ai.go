@@ -19,13 +19,35 @@ type Suggestion struct {
 	Label      string          `json:"label"`
 	Confidence *float64        `json:"confidence,omitempty"`
 	Status     string          `json:"status"`
+	// Source is "embedding" (matched by the embedding model), "llm" (the
+	// language model) or "user". Target is the kind of option for matching
+	// suggestions (tag, entity, sender, kind, folder) and empty otherwise.
+	Source string `json:"source"`
+	Target string `json:"target,omitempty"`
+	// IsNew marks a proposed option that does not exist yet.
+	IsNew bool `json:"isNew,omitempty"`
+	// Auto is set when a matching suggestion was applied without asking.
+	Auto bool `json:"auto,omitempty"`
 }
 
-// ReplacePendingSuggestions deletes pending suggestions for a document and
-// inserts the new ones. Applied and dismissed rows are kept.
+// ReplacePendingSuggestions deletes pending metadata suggestions (title,
+// date, custom fields; not matching suggestions) for a document and inserts
+// the new ones. Applied and dismissed rows are kept.
 func (s *Store) ReplacePendingSuggestions(ctx context.Context, docID string, items []Suggestion) error {
+	return s.replaceSuggestions(ctx, docID, `target = ''`, items)
+}
+
+// ReplaceMatchSuggestions replaces the pending matching suggestions (tags,
+// entities, senders, kinds, folders) of a document. Items may be pending or
+// applied; an applied item replaces the earlier applied row of the same field
+// so re-running matching does not pile up log entries.
+func (s *Store) ReplaceMatchSuggestions(ctx context.Context, docID string, items []Suggestion) error {
+	return s.replaceSuggestions(ctx, docID, `target <> ''`, items)
+}
+
+func (s *Store) replaceSuggestions(ctx context.Context, docID, scope string, items []Suggestion) error {
 	return s.tx(ctx, func(r runner) error {
-		if _, err := r.exec(ctx, `DELETE FROM document_suggestions WHERE document_id = ? AND status = 'pending'`, docID); err != nil {
+		if _, err := r.exec(ctx, `DELETE FROM document_suggestions WHERE document_id = ? AND status = 'pending' AND `+scope, docID); err != nil {
 			return err
 		}
 		t := tsFor(r.d, now())
@@ -36,10 +58,23 @@ func (s *Store) ReplacePendingSuggestions(ctx context.Context, docID string, ite
 			if it.ID == "" {
 				it.ID = NewID()
 			}
+			status := it.Status
+			if status == "" {
+				status = "pending"
+			}
+			source := it.Source
+			if source == "" {
+				source = "llm"
+			}
+			if status == "applied" {
+				if _, err := r.exec(ctx, `DELETE FROM document_suggestions WHERE document_id = ? AND field = ? AND status = 'applied'`, docID, it.Field); err != nil {
+					return err
+				}
+			}
 			if _, err := r.exec(ctx, `INSERT INTO document_suggestions
-				(id, document_id, field, proposed, label, confidence, status, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-				it.ID, docID, it.Field, string(it.Value), it.Label, it.Confidence, t, t); err != nil {
+				(id, document_id, field, proposed, label, confidence, status, source, target, is_new, auto, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				it.ID, docID, it.Field, string(it.Value), it.Label, it.Confidence, status, source, it.Target, it.IsNew, it.Auto, t, t); err != nil {
 				return err
 			}
 		}
@@ -52,7 +87,7 @@ func (s *Store) ListSuggestions(ctx context.Context, docID, status string) ([]Su
 	if status == "" {
 		status = "pending"
 	}
-	rows, err := s.r.query(ctx, `SELECT id, document_id, field, proposed, label, confidence, status
+	rows, err := s.r.query(ctx, `SELECT id, document_id, field, proposed, label, confidence, status, source, target, is_new, auto
 		FROM document_suggestions WHERE document_id = ? AND status = ? ORDER BY created_at, field`, docID, status)
 	if err != nil {
 		return nil, err
@@ -75,7 +110,7 @@ func scanSuggestion(row scanner) (Suggestion, error) {
 		raw string
 		c   sql.NullFloat64
 	)
-	if err := row.Scan(&it.ID, &it.DocumentID, &it.Field, &raw, &it.Label, &c, &it.Status); err != nil {
+	if err := row.Scan(&it.ID, &it.DocumentID, &it.Field, &raw, &it.Label, &c, &it.Status, &it.Source, &it.Target, &it.IsNew, &it.Auto); err != nil {
 		return Suggestion{}, err
 	}
 	it.Value = json.RawMessage(raw)
