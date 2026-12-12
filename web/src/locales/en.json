@@ -1352,8 +1352,6 @@
     "unavailableBody": "The graph will fill in once related documents have been compared."
   },
   "ai": {
-    "settingsTitle": "AI",
-    "settingsBody": "Off until you turn it on. Suggestions stay as proposals until you accept them.",
     "enabled": "Use AI",
     "enabledHint": "Suggest metadata and answer questions from your archive.",
     "localOnly": "Local only",
@@ -1365,16 +1363,12 @@
     "providerAnthropic": "Anthropic",
     "baseUrl": "Base URL",
     "model": "Model",
-    "embedModel": "Embedding model",
-    "embedModelHint": "Leave blank to use the chat model",
     "apiKey": "API key",
     "keySaved": "Saved — leave blank to keep it",
-    "anthropicEmbedHint": "Anthropic does not create embeddings. Set a local Ollama embedding model for semantic search.",
-    "anthropicEmbedPlaceholder": "Ollama embedding model",
     "vectorBackend": "Embeddings are ranked with {backend}.",
     "sqliteVecNote": "The default SQLite build stores embeddings as blobs and ranks them in the app. sqlite-vec is used when the database provides it.",
     "test": "Test connection",
-    "testOk": "Connected to {provider}.",
+    "testOk": "Connected to {provider}",
     "testFailed": "Could not reach the provider",
     "saved": "AI settings saved",
     "suggestions": "Suggestions",
@@ -1394,10 +1388,99 @@
       "documentDate": "Document date",
       "correspondent": "Sender",
       "documentType": "Kind",
-      "tags": "Tags"
+      "tags": "Tags",
+      "tag": "Tag",
+      "entity": "Entity",
+      "folder": "Folder"
     },
     "pageTitle": "AI",
-    "pageSubtitle": "Choose the models Crate uses and how it matches documents."
+    "pageSubtitle": "Choose the models Crate uses and how it matches documents to tags, senders and more.",
+    "general": "General",
+    "comingSoon": "Coming soon",
+    "noAnthropicEmbed": "Anthropic does not create embeddings, so it is not available here.",
+    "testDims": "{dims} dimensions",
+    "testMillis": "{ms} ms",
+    "roles": {
+      "embedding": {
+        "title": "Matching model",
+        "body": "A small, fast model, ideally local. Powers semantic search, the similarity graph and automatic matching of tags, entities, senders, kinds and folders."
+      },
+      "language": {
+        "title": "Assistant model",
+        "body": "A chat model. Answers questions in Ask, extracts titles, dates and field values, and helps when matching is unsure."
+      },
+      "vision": {
+        "title": "Vision / OCR model",
+        "body": "Read scans and photos with a vision model."
+      }
+    },
+    "chip": {
+      "matched": "Matched",
+      "ai": "AI",
+      "new": "New",
+      "matchedTip": "Matched by similarity to your existing labels.",
+      "aiTip": "Picked by the assistant model.",
+      "newTip": "A new option the assistant proposes. Accepting it creates it.",
+      "score": "Confidence {score}%."
+    },
+    "matching": {
+      "title": "Matching",
+      "body": "How new documents are matched to what you already have. Nothing new is ever created without your approval.",
+      "bandLow": "Ask the assistant",
+      "bandMid": "Suggest",
+      "bandHigh": "Apply automatically",
+      "autoApply": "Apply automatically at",
+      "autoApplyHint": "At or above this score the match is applied and logged.",
+      "suggest": "Suggest at",
+      "suggestHint": "Between this and the level above, it shows as a suggestion. Below, the assistant is asked.",
+      "targets": "Match automatically",
+      "targetsHint": "Which kinds of labels are matched when a document is processed.",
+      "target": {
+        "tags": "Tags",
+        "entities": "Entities",
+        "senders": "Senders",
+        "kinds": "Kinds",
+        "folders": "Folders"
+      },
+      "useLanguage": "Ask the assistant when unsure",
+      "useLanguageHint": "Sends an excerpt and the closest options to the assistant model.",
+      "allowNew": "Let the assistant propose new options",
+      "allowNewHint": "Shown as \"New\" suggestions. You accept them; they are never created automatically.",
+      "maxCandidates": "Options sent to the assistant",
+      "maxCandidatesHint": "The closest candidates included in each request."
+    },
+    "activity": {
+      "title": "Activity",
+      "body": "Matching in the last {days} days.",
+      "autoApplied": "Applied automatically",
+      "suggested": "Suggested",
+      "new": "New proposed",
+      "accepted": "Accepted",
+      "dismissed": "Dismissed",
+      "inactive": "Turn AI on and choose a model to start matching.",
+      "rerun": "Re-run matching on documents",
+      "rerunTitle": "Re-run matching",
+      "rerunBody": "Queues matching jobs for documents that are not excluded from AI. Existing labels are kept.",
+      "scopeUnlabeled": "Only unlabeled documents",
+      "scopeUnlabeledHint": "Documents with no tags, sender or kind yet.",
+      "scopeAll": "All documents",
+      "scopeAllHint": "Every document that is not excluded from AI.",
+      "rerunConfirm": "Queue jobs",
+      "queued": "Nothing to queue | Queued 1 document | Queued {count} documents",
+      "testTitle": "Try it on a document",
+      "testBody": "See what would happen at the saved thresholds. Nothing is changed.",
+      "pickDocument": "Choose a document",
+      "runTest": "Run test",
+      "previewFailed": "Could not run the test",
+      "nothingMatched": "Nothing matched this document.",
+      "dryRunNote": "Applied at {auto} and above, suggested from {suggest}.",
+      "action": {
+        "applied": "Would apply",
+        "suggested": "Suggest",
+        "new": "New",
+        "below": "Below threshold"
+      }
+    }
   },
   "tokens": {
     "title": "API tokens",

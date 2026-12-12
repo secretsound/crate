@@ -7,22 +7,38 @@ type Suggestion = {
   value: unknown
   label: string
   status: string
+  confidence?: number
+  source?: string
+  target?: string
+  isNew?: boolean
+  auto?: boolean
 }
 
 const pending = new Map<string, Suggestion[]>()
 const chats = new Map<string, { id: string; title: string; messages: { id: string; role: string; content: string; citations: unknown[]; createdAt: string }[] }>()
 
+type Provider = '' | 'ollama' | 'openai' | 'anthropic'
+type Role = { provider: Provider; baseUrl: string; model: string; hasKey: boolean; apiKey?: string }
+
+function freshRole(): Role {
+  return { provider: '', baseUrl: '', model: '', hasKey: false }
+}
+
 function freshConfig() {
   return {
     enabled: false,
     localOnly: false,
-    provider: '' as '' | 'ollama' | 'openai' | 'anthropic',
     neighborK: 8,
-    ollama: { baseUrl: 'http://127.0.0.1:11434', model: '', embedModel: '' },
-    openai: { baseUrl: 'https://api.openai.com/v1', model: '', embedModel: '' },
-    anthropic: { model: '' },
-    hasOpenaiKey: false,
-    hasAnthropicKey: false,
+    embedding: freshRole(),
+    language: freshRole(),
+    matching: {
+      autoApplyThreshold: 0.82,
+      suggestThreshold: 0.6,
+      targets: { tags: true, entities: true, senders: true, kinds: true, folders: false },
+      allowCreateNew: true,
+      useLanguageModel: true,
+      maxCandidates: 8,
+    },
     vectorBackend: 'blob',
   }
 }
@@ -58,29 +74,76 @@ export function registerAIRoutes(
   })
   route('PUT', '/ai/settings', async (req) => {
     if (db.session?.role !== 'admin') throw h.forbidden()
-    const body = (await req.json()) as typeof aiConfig & { openaiApiKey?: string; anthropicApiKey?: string }
-    if (body.localOnly && (body.provider === 'anthropic' || (body.provider === 'openai' && !isLocal(body.openai?.baseUrl)))) {
-      throw h.bad('local-only mode refuses cloud providers')
+    const body = (await req.json()) as Partial<typeof aiConfig> & { embedding?: Role; language?: Role }
+    const merge = (cur: Role, next: Role | undefined, embed: boolean): Role => {
+      if (!next) return cur
+      if (embed && next.provider === 'anthropic') throw h.bad('anthropic does not create embeddings')
+      if (body.localOnly && (next.provider === 'anthropic' || (next.provider === 'openai' && !isLocal(next.baseUrl)))) {
+        throw h.bad('local-only mode refuses cloud providers')
+      }
+      const samePlace = cur.provider === next.provider
+      return {
+        provider: next.provider || '',
+        baseUrl: next.baseUrl ?? '',
+        model: next.model ?? '',
+        hasKey: next.apiKey ? true : samePlace && cur.hasKey,
+      }
     }
+    const matching = { ...aiConfig.matching, ...(body.matching ?? {}) }
+    if (matching.suggestThreshold > matching.autoApplyThreshold) throw h.bad('suggest threshold must not exceed the auto-apply threshold')
     aiConfig = {
       ...aiConfig,
       enabled: !!body.enabled,
       localOnly: !!body.localOnly,
-      provider: body.provider || '',
       neighborK: body.neighborK || 8,
-      ollama: body.ollama ?? aiConfig.ollama,
-      openai: body.openai ?? aiConfig.openai,
-      anthropic: body.anthropic ?? aiConfig.anthropic,
-      hasOpenaiKey: aiConfig.hasOpenaiKey || !!body.openaiApiKey,
-      hasAnthropicKey: aiConfig.hasAnthropicKey || !!body.anthropicApiKey,
-      vectorBackend: 'blob',
+      embedding: merge(aiConfig.embedding, body.embedding, true),
+      language: merge(aiConfig.language, body.language, false),
+      matching,
     }
     return h.json(aiConfig)
   })
-  route('POST', '/ai/test', () => {
+  route('POST', '/ai/test', async (req) => {
     if (db.session?.role !== 'admin') throw h.forbidden()
-    if (!aiConfig.enabled || !aiConfig.provider) throw h.bad('ai is off')
-    return h.json({ provider: aiConfig.provider })
+    const body = (await req.json().catch(() => ({}))) as { role?: 'embedding' | 'language'; config?: Partial<Role> }
+    const role = body.role ?? 'language'
+    const cfg = { ...aiConfig[role], ...(body.config ?? {}) }
+    if (!cfg.provider) throw h.bad('choose a provider first')
+    if (!cfg.model) throw h.bad('enter a model first')
+    const result = { role, provider: cfg.provider, model: cfg.model, millis: 42, ...(role === 'embedding' ? { dims: 768 } : {}) }
+    return h.json({ results: [result], provider: cfg.provider })
+  })
+  route('GET', '/ai/activity', () => {
+    if (db.session?.role !== 'admin') throw h.forbidden()
+    return h.json({ days: 7, autoApplied: 12, suggested: 9, new: 3, accepted: 6, dismissed: 2 })
+  })
+  route('POST', '/ai/match/rerun', async (req) => {
+    if (db.session?.role !== 'admin') throw h.forbidden()
+    const body = (await req.json().catch(() => ({}))) as { scope?: string }
+    const scope = body.scope === 'all' ? 'all' : 'unlabeled'
+    if (!aiConfig.enabled) throw h.bad('ai is off')
+    const docs = liveDocs().filter((d) => !d.excludeFromAi)
+    const queued = scope === 'all' ? docs.length : docs.filter((d) => !d.tagIds.length).length
+    return h.json({ queued, scope }, 202)
+  })
+  route('POST', '/ai/match/preview', async (req) => {
+    if (db.session?.role !== 'admin') throw h.forbidden()
+    const body = (await req.json()) as { documentId?: string }
+    const doc = liveDocs().find((d) => d.id === body.documentId)
+    if (!doc) throw h.notFound('document')
+    const { autoApplyThreshold, suggestThreshold } = aiConfig.matching
+    const base = { autoApplyThreshold, suggestThreshold, dryRun: true, documentId: doc.id, title: doc.title }
+    if (!aiConfig.enabled) return h.json({ ...base, items: [], skipped: 'AI is turned off.' })
+    const sample = [
+      { target: 'tag', name: 'Invoice', score: 0.91, source: 'embedding' },
+      { target: 'sender', name: 'Acme Utilities', score: 0.71, source: 'embedding' },
+      { target: 'kind', name: 'Statement', score: 0.52, source: 'embedding' },
+      { target: 'tag', name: 'Quarterly review', score: 0.7, source: 'llm', isNew: true },
+    ]
+    const items = sample.map((it) => ({
+      ...it,
+      action: it.isNew ? 'new' : it.score >= autoApplyThreshold ? 'applied' : it.score >= suggestThreshold ? 'suggested' : 'below',
+    }))
+    return h.json({ ...base, items })
   })
   route('GET', '/documents/:id/suggestions', (_req, _url, [id]) => {
     if (!liveDocs().some((doc) => doc.id === id)) throw h.notFound('Document')
@@ -99,6 +162,12 @@ export function registerAIRoutes(
     const items: Suggestion[] = [
       { id: `sug_${doc.id}_title`, documentId: doc.id, field: 'title', value: `${doc.title} (suggested)`, label: `${doc.title} (suggested)`, status: 'pending' },
     ]
+    if (aiConfig.enabled) {
+      items.push(
+        { id: `sug_${doc.id}_tag`, documentId: doc.id, field: 'tag:t1', value: { id: 't1', name: 'Invoice' }, label: 'Invoice', status: 'pending', confidence: 0.71, source: 'embedding', target: 'tag' },
+        { id: `sug_${doc.id}_new`, documentId: doc.id, field: 'tag:new:quarterly review', value: { name: 'Quarterly review', new: true }, label: 'Quarterly review', status: 'pending', confidence: 0.64, source: 'llm', target: 'tag', isNew: true },
+      )
+    }
     pending.set(doc.id, items)
     return h.json({ jobId: `job_${doc.id}` }, 202)
   })

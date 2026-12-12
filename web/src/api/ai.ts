@@ -11,6 +11,13 @@ export interface Suggestion {
   label: string
   confidence?: number
   status: string
+  /** `embedding` (matched by similarity), `llm` (language model) or empty for metadata. */
+  source?: 'embedding' | 'llm' | string
+  /** tag | entity | sender | kind | folder for matching suggestions. */
+  target?: string
+  /** Proposes an option that does not exist yet; accepting creates it. */
+  isNew?: boolean
+  auto?: boolean
 }
 
 export interface ApplySuggestionsResult {
@@ -46,28 +53,98 @@ export interface ChatConversation {
   messages: ChatMessage[]
 }
 
+export type AIProvider = '' | 'ollama' | 'openai' | 'anthropic'
+
+/** One model's provider settings. The API key is write-only. */
+export interface AIRole {
+  provider: AIProvider
+  baseUrl: string
+  model: string
+  hasKey?: boolean
+  apiKey?: string
+}
+
+export interface AIMatchTargets {
+  tags: boolean
+  entities: boolean
+  senders: boolean
+  kinds: boolean
+  folders: boolean
+}
+
+export interface AIMatching {
+  autoApplyThreshold: number
+  suggestThreshold: number
+  targets: AIMatchTargets
+  allowCreateNew: boolean
+  useLanguageModel: boolean
+  maxCandidates: number
+}
+
 export interface AIConfig {
   enabled: boolean
   localOnly: boolean
-  provider: '' | 'ollama' | 'openai' | 'anthropic'
+  /** Matching model: embeddings for search, similarity and automatic matching. */
+  embedding: AIRole
+  /** Assistant model: Ask, metadata extraction and the matching fallback. */
+  language: AIRole
+  matching: AIMatching
   neighborK: number
-  ollama: { baseUrl: string; model: string; embedModel: string }
-  openai: { baseUrl: string; model: string; embedModel: string }
-  anthropic: { model: string }
-  hasOpenaiKey: boolean
-  hasAnthropicKey: boolean
   vectorBackend?: string
 }
 
-export interface AISettingsWrite extends AIConfig {
-  openaiApiKey?: string
-  anthropicApiKey?: string
+export type AIRoleName = 'embedding' | 'language'
+
+export interface AITestResult {
+  role: AIRoleName
+  provider: string
+  model: string
+  dims?: number
+  millis: number
 }
+
+export interface AIActivity {
+  days: number
+  autoApplied: number
+  suggested: number
+  new: number
+  accepted: number
+  dismissed: number
+}
+
+export interface MatchItem {
+  target: string
+  optionId?: string
+  name: string
+  score: number
+  nameScore?: number
+  voteScore?: number
+  source: 'embedding' | 'llm'
+  action: 'applied' | 'suggested' | 'new' | 'below'
+}
+
+export interface MatchReport {
+  documentId: string
+  title: string
+  items: MatchItem[]
+  skipped?: string
+  notes?: string[]
+  autoApplyThreshold: number
+  suggestThreshold: number
+  dryRun: boolean
+}
+
+export type RerunScope = 'all' | 'unlabeled'
 
 export const ai = {
   settings: () => http.get<AIConfig>('/ai/settings'),
-  saveSettings: (body: AISettingsWrite) => http.put<AIConfig>('/ai/settings', body),
-  test: () => http.post<{ provider: string }>('/ai/test', {}),
+  saveSettings: (body: Partial<AIConfig>) => http.put<AIConfig>('/ai/settings', body),
+  /** Tests one role, optionally with unsaved values (an empty key uses the stored one). */
+  test: (role: AIRoleName, config?: Partial<AIRole>) =>
+    http.post<{ results: AITestResult[]; provider: string }>('/ai/test', { role, config }),
+  activity: (days = 7) => http.get<AIActivity>('/ai/activity', { query: { days } }),
+  rerunMatching: (scope: RerunScope) => http.post<{ queued: number; scope: RerunScope }>('/ai/match/rerun', { scope }),
+  previewMatching: (documentId: ID) => http.post<MatchReport>('/ai/match/preview', { documentId }),
   suggestions: (id: ID) => http.get<{ items: Suggestion[] }>(`/documents/${enc(id)}/suggestions`),
   requestSuggestions: (id: ID) => http.post<{ jobId: string }>(`/documents/${enc(id)}/suggestions`, {}),
   dismissSuggestions: (id: ID, fields: string[]) =>
