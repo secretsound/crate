@@ -1,0 +1,77 @@
+// Dev Container for Crate. See .devcontainer/README.md.
+{
+  "name": "Crate",
+  "dockerComposeFile": ["compose.yaml"],
+  "service": "dev",
+  "workspaceFolder": "/workspaces/crate",
+  "shutdownAction": "stopCompose",
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": true,
+
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+
+  "containerEnv": {
+    "CRATE_DATA_DIR": "/workspaces/crate/data"
+  },
+
+  "forwardPorts": [8080, 5173, 6006],
+  "portsAttributes": {
+    "8080": { "label": "Crate API (Go)", "onAutoForward": "notify" },
+    "5173": { "label": "Vite dev server", "onAutoForward": "openBrowser" },
+    "6006": { "label": "Histoire", "onAutoForward": "notify" }
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go",
+        "Vue.volar",
+        "denoland.vscode-deno",
+        "bradlc.vscode-tailwindcss",
+        "ms-azuretools.vscode-docker",
+        "mtxr.sqltools",
+        "mtxr.sqltools-driver-sqlite",
+        "mtxr.sqltools-driver-pg",
+        "eamodio.gitlens",
+        "redhat.vscode-yaml",
+        "editorconfig.editorconfig"
+      ],
+      "settings": {
+        "editor.formatOnSave": true,
+        "files.insertFinalNewline": true,
+        "files.trimTrailingWhitespace": true,
+
+        // Go
+        "go.toolsManagement.autoUpdate": false,
+        "go.useLanguageServer": true,
+        "go.lintTool": "golangci-lint",
+        "go.lintFlags": ["--fast-only"],
+        "gopls": {
+          "ui.semanticTokens": true,
+          "ui.diagnostic.staticcheck": false
+        },
+        "[go]": {
+          "editor.defaultFormatter": "golang.go",
+          "editor.codeActionsOnSave": { "source.organizeImports": "explicit" }
+        },
+
+        // Deno LSP only for web/ tooling files (vite config, scripts, tests).
+        // Vue SFCs and app code under web/src stay with Vue (Volar) + tsserver,
+        // since the Deno LSP takes over tsserver for any path it is enabled on.
+        "deno.enable": false,
+        "deno.enablePaths": ["web"],
+        "deno.disablePaths": ["web/src"],
+        "deno.lint": true,
+        "[vue]": { "editor.defaultFormatter": "Vue.volar" },
+
+        "files.exclude": { "**/node_modules": true },
+        "search.exclude": { "**/node_modules": true, "data/**": true, "web/dist/**": true }
+      }
+    }
+  }
+}

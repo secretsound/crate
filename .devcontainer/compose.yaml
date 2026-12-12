@@ -1,0 +1,49 @@
+# Dev Container services for Crate.
+#
+# Default: only `dev` runs and Crate uses SQLite under $CRATE_DATA_DIR.
+#
+# Optional Postgres (with pgvector): enable the `postgres` profile, e.g. create
+# `.devcontainer/.env` containing `COMPOSE_PROFILES=postgres` and rebuild the
+# container, then point Crate at it:
+#
+#   export CRATE_DATABASE_URL=postgres://crate:crate@postgres:5432/crate?sslmode=disable
+name: crate-dev
+
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sleep infinity
+    init: true
+    volumes:
+      - ..:/workspaces/crate:cached
+      - go-mod:/home/vscode/go/pkg/mod
+      - go-build:/home/vscode/.cache/go-build
+      - deno-cache:/home/vscode/.cache/deno
+    environment:
+      CRATE_DATA_DIR: /workspaces/crate/data
+      # Uncomment (or export in your shell) to use the Postgres service:
+      # CRATE_DATABASE_URL: postgres://crate:crate@postgres:5432/crate?sslmode=disable
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crate
+      POSTGRES_PASSWORD: crate
+      POSTGRES_DB: crate
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crate -d crate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  go-mod:
+  go-build:
+  deno-cache:
+  postgres-data:
