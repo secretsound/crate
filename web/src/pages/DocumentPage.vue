@@ -136,12 +136,16 @@ async function copyText() {
               class="h-full bg-muted/50"
             />
             <EmptyState
-              v-else-if="doc && doc.status === 'failed' && viewer === 'none'"
+              v-else-if="doc && doc.status === 'failed' && !doc.hasArchive"
               :icon="AlertCircle"
               :title="t('document.failedTitle')"
               :description="doc.error ?? undefined"
               class="h-full bg-muted/50"
-            />
+            >
+              <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download>
+                <Download /> {{ t('actions.downloadOriginal') }}
+              </Button>
+            </EmptyState>
             <PdfViewer
               v-else-if="viewer === 'pdf'"
               :key="previewSrc"
