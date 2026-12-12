@@ -1,0 +1,10 @@
+node_modules/
+dist/*
+!dist/.gitkeep
+.histoire/
+dev-dist/
+coverage/
+*.tsbuildinfo
+.vite/
+.DS_Store
+*.local
