@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -91,6 +92,62 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 
 func (s *Store) UpdateUserPassword(ctx context.Context, id, hash string) error {
 	_, err := s.r.exec(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, hash, s.ts(now()), id)
+	return err
+}
+
+// UserPatch holds the admin-editable user attributes; nil fields are left unchanged.
+type UserPatch struct {
+	DisplayName *string
+	Email       *string
+	Role        *Role
+	Disabled    *bool
+}
+
+// UpdateUser applies p to user id. It returns ErrConflict when the change
+// would leave no enabled admin.
+func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (*User, error) {
+	var out *User
+	err := s.tx(ctx, func(r runner) error {
+		u, err := scanUser(r.queryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = ?`, id))
+		if err != nil {
+			return err
+		}
+		wasAdmin := u.Role == RoleAdmin && !u.Disabled
+		if p.DisplayName != nil {
+			u.DisplayName = *p.DisplayName
+		}
+		if p.Email != nil {
+			u.Email = *p.Email
+		}
+		if p.Role != nil {
+			u.Role = *p.Role
+		}
+		if p.Disabled != nil {
+			u.Disabled = *p.Disabled
+		}
+		if wasAdmin && (u.Role != RoleAdmin || u.Disabled) {
+			var n int
+			if err := r.queryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = ? AND disabled = ? AND id <> ?`,
+				string(RoleAdmin), false, id).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				return fmt.Errorf("%w: last admin", ErrConflict)
+			}
+		}
+		if _, err := r.exec(ctx, `UPDATE users SET display_name = ?, email = ?, role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
+			u.DisplayName, u.Email, string(u.Role), u.Disabled, tsFor(r.d, now()), id); err != nil {
+			return mapErr(err)
+		}
+		out = u
+		return nil
+	})
+	return out, err
+}
+
+// DeleteUserSessions signs a user out everywhere.
+func (s *Store) DeleteUserSessions(ctx context.Context, userID string) error {
+	_, err := s.r.exec(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID)
 	return err
 }
 

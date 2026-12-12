@@ -240,10 +240,11 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if users == nil {
-		users = []store.User{}
+	out := make([]adminUser, 0, len(users))
+	for _, u := range users {
+		out = append(out, toAdminUser(u))
 	}
-	writeJSON(w, http.StatusOK, items[store.User]{Items: users})
+	writeJSON(w, http.StatusOK, items[adminUser]{Items: out})
 	return nil
 }
 

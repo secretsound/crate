@@ -214,6 +214,8 @@ func (s *Server) apiRoutes(r chi.Router) {
 			r.Post("/ai/test", s.handle(s.testAI))
 			r.Get("/users", s.handle(s.listUsers))
 			r.Post("/users", s.handle(s.createUser))
+			r.Patch("/users/{id}", s.handle(s.patchUser))
+			r.Post("/users/{id}/password", s.handle(s.resetUserPassword))
 		})
 	})
 }
