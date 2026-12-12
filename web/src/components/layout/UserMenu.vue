@@ -1,0 +1,73 @@
+<script setup lang="ts">
+import { DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
+import { Keyboard, LogOut, Monitor, Moon, Settings, Sun } from '@lucide/vue'
+import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import * as api from '@/api'
+import Avatar from '@/components/ui/Avatar.vue'
+import DropdownMenuContent from '@/components/ui/DropdownMenuContent.vue'
+import DropdownMenuItem from '@/components/ui/DropdownMenuItem.vue'
+import { menuItemClass, menuLabelClass, menuSeparatorClass } from '@/components/ui/menu-styles'
+import { useMe, queryClient } from '@/queries'
+import { usePreferences, type Theme } from '@/stores/preferences'
+import { useUi } from '@/stores/ui'
+import { cn } from '@/lib/utils'
+
+const { t } = useI18n()
+const me = useMe()
+const prefs = usePreferences()
+const ui = useUi()
+const router = useRouter()
+
+const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
+  { value: 'light', icon: Sun, label: 'topbar.themeLight' },
+  { value: 'dark', icon: Moon, label: 'topbar.themeDark' },
+  { value: 'system', icon: Monitor, label: 'topbar.themeSystem' },
+]
+
+async function signOut() {
+  try {
+    await api.auth.logout()
+  } finally {
+    queryClient.clear()
+    await router.replace({ name: 'login' })
+  }
+}
+</script>
+
+<template>
+  <DropdownMenuRoot>
+    <DropdownMenuTrigger
+      class="inline-flex size-9 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+      :aria-label="t('topbar.userMenu')"
+    >
+      <Avatar :name="me.data.value?.displayName || me.data.value?.username || '?'" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" class="w-60">
+      <div class="px-2 py-2">
+        <div class="truncate text-sm font-medium">{{ me.data.value?.displayName || me.data.value?.username }}</div>
+        <div class="truncate text-xs text-muted-foreground">{{ me.data.value?.email || me.data.value?.username }}</div>
+      </div>
+      <DropdownMenuSeparator :class="menuSeparatorClass" />
+      <div :class="menuLabelClass">{{ t('topbar.theme') }}</div>
+      <DropdownMenuRadioGroup v-model="prefs.theme">
+        <DropdownMenuRadioItem
+          v-for="opt in themes"
+          :key="opt.value"
+          :value="opt.value"
+          :class="cn(menuItemClass, 'data-[state=checked]:text-primary-text data-[state=checked]:[&_svg]:text-primary-text')"
+        >
+          <component :is="opt.icon" />
+          {{ t(opt.label) }}
+        </DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator :class="menuSeparatorClass" />
+      <DropdownMenuItem shortcut="?" @select="ui.shortcutsOpen = true">
+        <Keyboard /> {{ t('topbar.shortcuts') }}
+      </DropdownMenuItem>
+      <DropdownMenuItem @select="router.push('/settings')"> <Settings /> {{ t('nav.settings') }} </DropdownMenuItem>
+      <DropdownMenuSeparator :class="menuSeparatorClass" />
+      <DropdownMenuItem @select="signOut"> <LogOut /> {{ t('topbar.signOut') }} </DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenuRoot>
+</template>

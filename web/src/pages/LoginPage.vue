@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import { AlertCircle } from '@lucide/vue'
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import * as api from '@/api'
+import Button from '@/components/ui/Button.vue'
+import Input from '@/components/ui/Input.vue'
+import Label from '@/components/ui/Label.vue'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
+import { queryClient, qk } from '@/queries'
+import { errorMessage } from '@/lib/notify'
+
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const username = ref('')
+const password = ref('')
+const busy = ref(false)
+const error = ref('')
+const userInput = ref<InstanceType<typeof Input>>()
+const expired = computed(() => route.query.expired === '1')
+
+onMounted(() => userInput.value?.focus())
+
+async function submit() {
+  if (!username.value || !password.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const user = await api.auth.login({ username: username.value.trim(), password: password.value })
+    queryClient.setQueryData(qk.me, user)
+    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') ? route.query.redirect : '/'
+    await router.replace(redirect)
+  } catch (err) {
+    error.value = err instanceof api.ApiError && (err.status === 401 || err.status === 400) ? t('auth.invalid') : errorMessage(err)
+    password.value = ''
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <AuthLayout :title="t('auth.signInTitle')" :subtitle="t('auth.signInSubtitle')">
+    <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+      <div
+        v-if="error || expired"
+        role="alert"
+        class="flex items-start gap-2 rounded-lg bg-destructive-soft px-3 py-2.5 text-sm text-destructive"
+      >
+        <AlertCircle class="mt-0.5 size-4 shrink-0" />
+        {{ error || t('auth.sessionExpired') }}
+      </div>
+      <div class="flex flex-col gap-2">
+        <Label for="username">{{ t('auth.username') }}</Label>
+        <Input id="username" ref="userInput" v-model="username" autocomplete="username" autocapitalize="none" spellcheck="false" required class="h-10" />
+      </div>
+      <div class="flex flex-col gap-2">
+        <Label for="password">{{ t('auth.password') }}</Label>
+        <Input id="password" v-model="password" type="password" autocomplete="current-password" required class="h-10" :invalid="!!error" />
+      </div>
+      <Button type="submit" size="lg" class="mt-1 w-full" :loading="busy" :disabled="!username || !password">{{ t('auth.signIn') }}</Button>
+    </form>
+  </AuthLayout>
+</template>
