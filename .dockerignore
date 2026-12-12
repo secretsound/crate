@@ -14,3 +14,8 @@ web/.histoire
 web/dev-dist
 web/coverage
 **/.DS_Store
+.cursor
+.vscode
+web/docs/screenshots
+docs/screenshots
+*.log

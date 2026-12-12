@@ -8,7 +8,7 @@ ARG DENO_VERSION=2.9.9
 ARG GO_VERSION=1.27
 
 # --- 1. Frontend -------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM denoland/deno:${DENO_VERSION} AS web
+FROM --platform=$BUILDPLATFORM docker.io/denoland/deno:${DENO_VERSION} AS web
 WORKDIR /web
 COPY web/deno.json web/deno.lock* web/package.json* ./
 RUN deno install
@@ -16,7 +16,7 @@ COPY web/ ./
 RUN deno task build && test -f dist/index.html
 
 # --- 2. Backend (static, CGO-free, cross-compiled) ---------------------------
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:${GO_VERSION}-bookworm AS build
 WORKDIR /src
 ENV GOTOOLCHAIN=auto
 COPY go.mod go.sum ./
@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # --- 3. Runtime --------------------------------------------------------------
 # `docker build` produces this image. `docker build --target full` adds
 # LibreOffice for Office/ODF conversion.
-FROM debian:bookworm-slim AS runtime
+FROM docker.io/library/debian:bookworm-slim AS runtime
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -45,8 +45,23 @@ RUN apt-get update \
         tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu tesseract-ocr-fra \
         tesseract-ocr-spa tesseract-ocr-ita tesseract-ocr-nld tesseract-ocr-por \
         poppler-utils libvips-tools libheif-examples \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 1000 crate \
+    && rm -rf /var/lib/apt/lists/*
+
+# Optional: pg_dump/pg_restore for encrypted backups of a PostgreSQL database.
+# Debian bookworm only ships client 15, and pg_dump refuses a newer server, so
+# the matching client comes from the PostgreSQL project's apt repository:
+#   docker build --build-arg PG_CLIENT=17 -t crate:dev .
+# Leave it empty (the default) with SQLite or when you back up Postgres yourself.
+ARG PG_CLIENT=""
+RUN if [ -n "$PG_CLIENT" ]; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends postgresql-common \
+        && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+        && apt-get install -y --no-install-recommends "postgresql-client-$PG_CLIENT" \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+RUN groupadd --gid 1000 crate \
     && useradd --uid 1000 --gid crate --home-dir /home/crate --create-home --shell /usr/sbin/nologin crate \
     && mkdir -p /data && chown crate:crate /data
 

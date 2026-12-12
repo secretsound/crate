@@ -1,0 +1,47 @@
+# Podman Quadlet for Crate (systemd), rootless, on Fedora.
+#
+# 1. Build the image once:   make docker          (creates localhost/crate:dev)
+# 2. Install this file:
+#      mkdir -p ~/.config/containers/systemd ~/crate-data
+#      cp docker/crate.container ~/.config/containers/systemd/
+# 3. Start it:
+#      systemctl --user daemon-reload
+#      systemctl --user start crate.service
+#      systemctl --user status crate.service
+# 4. Keep it running when you are logged out and after a reboot:
+#      loginctl enable-linger $USER
+#
+# Logs:    journalctl --user -u crate.service -f
+# Update:  make docker && systemctl --user restart crate.service
+#
+# Single sign-on and other settings can go in an env file next to this one:
+#   ~/.config/containers/systemd/crate.env   (KEY=value lines, mode 0600)
+[Unit]
+Description=Crate document archive
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=crate
+Image=localhost/crate:dev
+PublishPort=8080:8080
+# Files in the data folder belong to your own user (rootless podman).
+UserNS=keep-id
+Environment=PUID=1000 PGID=1000 TZ=Etc/UTC
+# EnvironmentFile=%h/.config/containers/systemd/crate.env
+# ":Z" relabels the folder for SELinux.
+Volume=%h/crate-data:/data:Z
+# Optional: a private CA for single sign-on with a self-signed provider
+# Volume=%h/crate-certs/home-ca.pem:/certs/home-ca.pem:ro,Z
+# Environment=CRATE_OIDC_CA_FILE=/certs/home-ca.pem
+# The image's own health check is used by `podman ps` and systemd.
+HealthCmd=crate healthcheck
+HealthInterval=30s
+HealthStartPeriod=20s
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

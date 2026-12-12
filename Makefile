@@ -1,9 +1,20 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
-IMAGE   ?= ghcr.io/crate-docs/crate
+# Container image name/tag. Override to match your registry: make docker IMAGE=registry.example/crate
+IMAGE   ?= crate
+TAG     ?= dev
+# podman when installed (Fedora), otherwise docker.
+ENGINE  ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
+# podman defaults to the OCI image format, which drops HEALTHCHECK; docker format keeps it.
+BUILD_FLAGS ?= $(if $(filter podman,$(ENGINE)),--format docker,)
+# Host port and data directory for `make docker-run`.
+PORT    ?= 8080
+DATA    ?= $(HOME)/crate-data
+# Set PG_CLIENT=17 to add pg_dump/pg_restore to the image (PostgreSQL backups).
+PG_CLIENT ?=
 PG_URL  ?= postgres://crate:crate@localhost:55432/crate?sslmode=disable
 
-.PHONY: all build build-go web dev run test test-pg pg-up pg-down vet fmt lint docker clean
+.PHONY: all build build-go web dev run test test-pg pg-up pg-down vet fmt lint docker docker-full docker-run docker-smoke clean
 
 all: build
 
@@ -55,9 +66,28 @@ fmt:
 lint: vet
 	@test -z "$$(gofmt -l cmd internal web/embed.go)" || (gofmt -l cmd internal web/embed.go; exit 1)
 
-## docker: build the container image
+## docker: build the container image (IMAGE:TAG, also tagged IMAGE:latest-local)
 docker:
-	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE):dev .
+	$(ENGINE) build $(BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg PG_CLIENT=$(PG_CLIENT) \
+		-t $(IMAGE):$(TAG) -t $(IMAGE):latest-local .
+
+## docker-full: same, plus LibreOffice for Office/ODF conversion (IMAGE:TAG-full)
+docker-full:
+	$(ENGINE) build $(BUILD_FLAGS) --target full --build-arg VERSION=$(VERSION) --build-arg PG_CLIENT=$(PG_CLIENT) \
+		-t $(IMAGE):$(TAG)-full -t $(IMAGE):latest-local-full .
+
+## docker-run: run the image on http://localhost:$(PORT) with data in $(DATA)
+## (rootless podman: files appear owned by you; :Z relabels the folder for SELinux)
+docker-run:
+	mkdir -p "$(DATA)"
+	$(ENGINE) run -d --name crate --restart unless-stopped -p $(PORT):8080 \
+		$(if $(filter podman,$(ENGINE)),--userns=keep-id -e PUID=$$(id -u) -e PGID=$$(id -g),-e PUID=$$(id -u) -e PGID=$$(id -g)) \
+		-v "$(DATA):/data:Z" $(IMAGE):$(TAG)
+	@echo "Crate is starting on http://localhost:$(PORT)"
+
+## docker-smoke: start the image, set it up, upload a scan and check OCR, then clean up
+docker-smoke:
+	ENGINE=$(ENGINE) ./scripts/smoke.sh $(IMAGE):$(TAG)
 
 clean:
 	rm -rf bin

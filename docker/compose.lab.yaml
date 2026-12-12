@@ -1,0 +1,120 @@
+# Crate for a home lab: builds the image from this checkout, SQLite by default.
+#
+#   podman compose -f docker/compose.lab.yaml up -d --build      # Fedora
+#   docker compose -f docker/compose.lab.yaml up -d --build
+#
+# Then open http://localhost:8080 and create the owner account.
+#
+# Optional pieces are Compose profiles, switched on with --profile:
+#   --profile postgres   PostgreSQL instead of SQLite (also set CRATE_DATABASE_URL below)
+#   --profile ollama     a local Ollama server for the AI features
+#
+# Rootless podman on Fedora: files in the data folder are written as your own user when
+# the container runs with `userns_mode: keep-id` (set below). With plain Docker
+# remove that line and keep PUID/PGID at your own ids (`id -u`, `id -g`).
+# SELinux: the ":Z" on the volume lets the container use the folder.
+#
+# Back up regularly: Admin > Backups creates encrypted backups of everything
+# in /data. Copying ./data while Crate runs is not a consistent backup.
+name: crate
+
+services:
+  crate:
+    # Built locally from the repository root. Until an image is published,
+    # keep this block. To use a prebuilt image instead, remove `build:` and
+    # set `image:` to it.
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      # args:
+      #   PG_CLIENT: "17"   # adds pg_dump so backups work with the Postgres profile
+      # target: full        # adds LibreOffice for Word/Excel/ODF conversion
+    image: crate:latest-local
+    container_name: crate
+    restart: unless-stopped
+    ports:
+      # Bind to localhost only when a reverse proxy sits in front:
+      # - "127.0.0.1:8080:8080"
+      - "8080:8080"
+    userns_mode: keep-id          # podman only; delete for docker
+    volumes:
+      # Database, originals, archive PDFs, thumbnails. Relative to this file, so
+      # this is <checkout>/data (git-ignored). Set CRATE_DATA to use another folder.
+      - ${CRATE_DATA:-../data}:/data:Z
+      # - ../consume:/consume:Z   # a folder to import from (add it in Sources > Local folders)
+      # - ../certs/home-ca.pem:/certs/home-ca.pem:ro,Z   # private CA, see CRATE_OIDC_CA_FILE
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Etc/UTC}"
+      # CRATE_LOW_RESOURCE: "true"           # Raspberry Pi or small NAS
+      # CRATE_OCR_LANGUAGES: "eng+deu"       # languages installed: eng deu fra spa ita nld por
+      # CRATE_BASE_PATH: "/crate"            # when served under a sub-path of a domain
+      # CRATE_SESSION_TTL: "720h"
+      #
+      # Behind a reverse proxy: add the proxy's address under Admin > System >
+      # Reverse proxy so Crate trusts X-Forwarded-Host/Proto. Single sign-on then
+      # builds the right redirect URL by itself.
+      #
+      # PostgreSQL (with --profile postgres):
+      # CRATE_DATABASE_URL: "postgres://crate:${POSTGRES_PASSWORD:-change-me}@db:5432/crate?sslmode=disable"
+      #
+      # Single sign-on from configuration (these fields then show as locked in
+      # Admin > Single sign-on). Redirect URL to register at the provider:
+      #   https://crate.example.com/api/v1/auth/oidc/callback
+      # CRATE_OIDC_ENABLED: "true"
+      # CRATE_OIDC_NAME: "Sign in with Authentik"
+      # CRATE_OIDC_ISSUER: "https://auth.example.com/application/o/crate/"
+      # CRATE_OIDC_CLIENT_ID: "crate"
+      # CRATE_OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET}"
+      # CRATE_OIDC_PUBLIC_URL: "https://crate.example.com"
+      # CRATE_OIDC_ADMIN_GROUP: "crate-admins"
+      # CRATE_OIDC_CA_FILE: "/certs/home-ca.pem"
+      #
+      # Lock-out recovery: uncomment, restart, sign in with your password, then
+      # comment it out again.
+      # CRATE_FORCE_PASSWORD_LOGIN: "true"
+    # depends_on:                  # uncomment with the postgres profile
+    #   db:
+    #     condition: service_healthy
+
+  db:
+    profiles: ["postgres"]
+    image: docker.io/pgvector/pgvector:pg17
+    container_name: crate-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crate
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-change-me}"
+      POSTGRES_DB: crate
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crate -d crate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    profiles: ["ollama"]
+    image: docker.io/ollama/ollama:latest
+    container_name: crate-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    # NVIDIA GPU (needs the container toolkit): uncomment
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    # After the first start: `podman exec crate-ollama ollama pull llama3.2`, then in
+    # Crate open Admin > AI, choose Ollama and use http://ollama:11434 as the address.
+
+volumes:
+  pgdata:
+  ollama:
+
+# No reverse proxy is bundled. Any of nginx, Caddy, Traefik or the one in your
+# router works: forward the public name to crate:8080 and send
+# X-Forwarded-Host and X-Forwarded-Proto. A one-line Caddy example:
+#   crate.example.com { reverse_proxy 127.0.0.1:8080 }
