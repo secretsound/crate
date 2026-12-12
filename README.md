@@ -82,11 +82,22 @@ The REST API lives under `/api/v1`. It accepts a session cookie (from the web
 UI) or an API token: create one with `POST /api/v1/auth/tokens` and send it as
 `Authorization: Bearer crate_...`. Cookie-authenticated write requests must
 include the header `X-Requested-With: crate`. API tokens can also be created
-and revoked under **Settings → API tokens**.
+and revoked under **Settings → API tokens**. A token has `read` (the default)
+or `write` scope; read tokens get `403 insufficient_scope` on `POST`, `PUT`,
+`PATCH` and `DELETE` (except `POST /auth/logout`).
 
 `GET /api/v1/documents` filters with `folderId`, `unfiled=true` (no folder),
 `inbox=true` (no folder and no tags, the same rule as the dashboard's inbox
-count), `tagId`, `correspondentId`, `documentTypeId` and `status`.
+count), `tagId`, `correspondentId`, `documentTypeId`, `status`,
+`entity` (repeat it or pass a comma list; documents about every listed entity)
+and `dateFrom` / `dateTo` (inclusive `YYYY-MM-DD`, on the document date or the
+upload day when there is none).
+
+Entities are the people, pets, vehicles, properties, organizations and other
+things documents are about (`/api/v1/entities`, with `/people` kept as an
+alias). A document can have several; `entityIds` on a document `PATCH`
+replaces the set, and `/documents/bulk` accepts `addEntities`,
+`removeEntities` and `setEntities`. Search understands `entity:Name`.
 
 ## Development
 
@@ -125,7 +136,7 @@ internal/api/       REST handlers, auth middleware, SSE, SPA serving
 internal/store/     database layer, migrations (sqlite/ and postgres/), FTS
 internal/search/    search query syntax parser
 internal/pipeline/  text extraction, OCR, thumbnails
-internal/ingest/    uploads, dedupe, consume-folder watcher
+internal/ingest/    uploads, email, cloud, WebDAV, FTP, file requests, barcodes
 internal/jobs/      database-backed job queue and workers
 internal/auth/      argon2id passwords, tokens, OIDC (planned)
 internal/storage/   local filesystem storage (S3 planned)
@@ -133,6 +144,18 @@ internal/events/    in-process pub/sub for SSE
 web/                Vue 3 frontend (embedded into the binary)
 docker/             compose examples and container entrypoint
 ```
+
+## Sources
+
+Every document records how it arrived: `upload`, `consume`, `email`, `cloud`, `webdav`, `ftp`, `filerequest` or `api`. Settings → Sources configures them.
+
+- **Email** checks an IMAP mailbox. The wizard includes Gmail, Outlook, iCloud Mail, Fastmail and Yahoo. iCloud Mail is not iCloud Drive.
+- **Cloud** syncs Google Drive, OneDrive, Dropbox, Box, pCloud, WebDAV, S3, SFTP or a folder on the server through rclone, which is compiled into the binary. Google Drive needs an OAuth client you create; the others can use a shared client. A Google Takeout zip can be uploaded from Sources or `POST /api/v1/sources/takeout`.
+- **WebDAV** accepts scanner uploads at `/dav/inbox/` using an API token or the scanner password.
+- **FTP** is off until you enable it. It is not encrypted. Prefer WebDAV when the scanner supports it.
+- **Upload links** (`/u/<token>`) let someone send files without an account, with an optional password, expiry and file cap.
+- **Barcodes** on a new scan can split it (a page that says `PATCHT` or `CRATE-SPLIT`), set the archive serial number, or store an EPC / Swiss QR payment. PDF detection needs `pdftoppm`; without it the scan is still filed.
+- **SMB** is not served by Crate. Share the consume folder (`$DATA/consume`, or `/data/consume` in Docker) from the host if a scanner only speaks SMB.
 
 ## AI and MCP
 
