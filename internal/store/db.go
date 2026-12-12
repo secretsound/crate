@@ -204,7 +204,9 @@ func (s *Store) migrationProvider() (*goose.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return goose.NewProvider(gd, s.DB, sub)
+	// Feature branches add migrations in reserved version ranges, so a lower
+	// version may land after a higher one was already applied.
+	return goose.NewProvider(gd, s.DB, sub, goose.WithAllowOutofOrder(true))
 }
 
 // tx runs fn in a transaction, committing on success.
