@@ -245,6 +245,7 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 			patch.ASN.Value = &v
 		}
 	}
+	before, _ := s.store.GetDocument(r.Context(), id)
 	if err := s.store.UpdateDocument(r.Context(), id, patch); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound("document")
@@ -261,6 +262,7 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 	}
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.update", "document", id, map[string]any{"fields": fields})
 	s.broker.Document("updated", id)
+	s.emitDocumentChanged(r, before, d)
 	writeJSON(w, http.StatusOK, d)
 	return nil
 }
@@ -310,6 +312,7 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 		}
 		return p
 	}
+	befores := s.snapshotDocuments(r.Context(), body.IDs, body.Action)
 	n, err := s.store.BulkUpdate(r.Context(), store.BulkAction{
 		IDs: body.IDs, Action: body.Action, FolderID: emptyToNil(body.FolderID), TagIDs: body.TagIDs,
 		CorrespondentID: emptyToNil(body.CorrespondentID), DocumentTypeID: emptyToNil(body.DocumentTypeID),
@@ -325,6 +328,7 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 	for _, id := range body.IDs {
 		s.broker.Document(evType, id)
 	}
+	s.emitBulkChanges(r, befores)
 	writeJSON(w, http.StatusOK, map[string]int{"updated": n})
 	return nil
 }

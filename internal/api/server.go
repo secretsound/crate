@@ -12,10 +12,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/crate-docs/crate/internal/automation"
 	"github.com/crate-docs/crate/internal/config"
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/jobs"
+	"github.com/crate-docs/crate/internal/notify"
 	"github.com/crate-docs/crate/internal/pipeline"
 	"github.com/crate-docs/crate/internal/storage"
 	"github.com/crate-docs/crate/internal/store"
@@ -34,6 +36,10 @@ type Deps struct {
 	Version string
 	// Web is the built SPA (contents of web/dist). May be empty.
 	Web fs.FS
+
+	// Automation and Notify are optional; their endpoints answer 503 when nil.
+	Automation *automation.Engine
+	Notify     *notify.Service
 }
 
 // Server holds handler state.
@@ -50,6 +56,9 @@ type Server struct {
 	limiter   *loginLimiter
 	spa       *spaHandler
 	heartbeat time.Duration
+
+	automation *automation.Engine
+	notify     *notify.Service
 }
 
 func New(d Deps) *Server {
@@ -66,6 +75,9 @@ func New(d Deps) *Server {
 		limiter:   newLoginLimiter(),
 		spa:       newSPAHandler(d.Web, d.Config.BasePath),
 		heartbeat: 20 * time.Second,
+
+		automation: d.Automation,
+		notify:     d.Notify,
 	}
 }
 
@@ -152,6 +164,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Get("/stats", s.handle(s.stats))
 		r.Get("/events", s.events)
 		r.Get("/system/status", s.handle(s.systemStatus))
+		s.automationRoutes(r)
 
 		r.Group(func(r chi.Router) {
 			r.Use(requireAdmin)

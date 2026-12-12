@@ -75,10 +75,15 @@ func serveCmd() error {
 	queue.Register(pipeline.JobType, proc.Handle)
 	queue.OnFailure(proc.HandleFailure)
 	ing := ingest.New(st, files, queue, broker, log.With("component", "ingest"), tmpDir)
+	auto, err := setupAutomation(cfg, st, queue, broker, log)
+	if err != nil {
+		return err
+	}
 
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Storage: files, Broker: broker, Queue: queue, Ingest: ing,
 		Tools: tools, Log: log, Version: fullVersion(), Web: web.Dist(),
+		Automation: auto.engine, Notify: auto.notify,
 	})
 
 	httpSrv := &http.Server{
@@ -110,6 +115,7 @@ func serveCmd() error {
 		defer wg.Done()
 		janitor(bgCtx, st, ing, log)
 	}()
+	auto.start(bgCtx, &wg)
 
 	errCh := make(chan error, 1)
 	go func() {
