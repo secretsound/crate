@@ -33,8 +33,11 @@ func (s *Service) Apply(ctx context.Context, docID string, fields []string) (App
 		byField[it.Field] = it
 	}
 	if len(fields) == 0 {
+		// Applying everything never creates options the user has not accepted.
 		for _, it := range pending {
-			fields = append(fields, it.Field)
+			if !it.IsNew {
+				fields = append(fields, it.Field)
+			}
 		}
 	}
 	res := ApplyResult{Applied: []string{}}
@@ -129,6 +132,9 @@ func (s *Service) applyOne(ctx context.Context, doc *store.Document, it store.Su
 		}
 		return s.st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{TagIDs: optSlice(ids)})
 	default:
+		if spec, ok := specForField(it.Field); ok {
+			return s.applyMatch(ctx, doc, spec, it)
+		}
 		key := strings.TrimPrefix(it.Field, "field:")
 		if key == it.Field {
 			return fmt.Errorf("unknown suggestion field %q", it.Field)
@@ -183,4 +189,87 @@ func (s *Service) ensureTag(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	return t.ID, nil
+}
+
+// applyMatch writes a matching suggestion: an existing option by id, or, for a
+// proposal the user accepted, a new option created now.
+func (s *Service) applyMatch(ctx context.Context, doc *store.Document, spec targetSpec, it store.Suggestion) error {
+	var v matchValue
+	if err := json.Unmarshal(it.Value, &v); err != nil {
+		return err
+	}
+	id := v.ID
+	if id == "" {
+		if !it.IsNew && !v.New {
+			return fmt.Errorf("suggestion %q has no option", it.Field)
+		}
+		var err error
+		if id, err = s.createOption(ctx, spec, v); err != nil {
+			return err
+		}
+	} else if err := s.optionExists(ctx, spec, id); err != nil {
+		return err
+	}
+	switch spec.name {
+	case store.MatchTag:
+		if contains(doc.TagIDs, id) {
+			return nil
+		}
+		return s.st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{TagIDs: optSlice(append(append([]string{}, doc.TagIDs...), id))})
+	case store.MatchEntity:
+		if contains(doc.PersonIDs, id) {
+			return nil
+		}
+		return s.st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{Org: store.OrgPatch{PersonIDs: optSlice(append(append([]string{}, doc.PersonIDs...), id))}})
+	case store.MatchSender:
+		return s.st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{CorrespondentID: opt(id)})
+	case store.MatchKind:
+		return s.st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{DocumentTypeID: opt(id)})
+	case store.MatchFolder:
+		return s.st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{FolderID: opt(id)})
+	}
+	return fmt.Errorf("unknown match target %q", spec.name)
+}
+
+func (s *Service) createOption(ctx context.Context, spec targetSpec, v matchValue) (string, error) {
+	switch spec.name {
+	case store.MatchTag:
+		return s.ensureTag(ctx, v.Name)
+	case store.MatchEntity:
+		name := strings.TrimSpace(v.Name)
+		for _, p := range mustPeople(s, ctx) {
+			if normName(p.Name) == normName(name) {
+				return p.ID, nil
+			}
+		}
+		p, err := s.st.CreatePerson(ctx, &store.Person{Name: name, Type: v.Type})
+		if err != nil {
+			return "", err
+		}
+		return p.ID, nil
+	case store.MatchSender:
+		return s.ensureEntity(ctx, store.Correspondents, v.Name)
+	case store.MatchKind:
+		return s.ensureEntity(ctx, store.DocumentTypes, v.Name)
+	}
+	return "", fmt.Errorf("%s options cannot be created from a suggestion", spec.name)
+}
+
+func mustPeople(s *Service, ctx context.Context) []*store.Person {
+	list, _ := s.st.ListPeople(ctx)
+	return list
+}
+
+// optionExists guards against an option deleted since the suggestion was made.
+func (s *Service) optionExists(ctx context.Context, spec targetSpec, id string) error {
+	opts, err := s.listOptions(ctx, spec.name)
+	if err != nil {
+		return err
+	}
+	for _, o := range opts {
+		if o.ID == id {
+			return nil
+		}
+	}
+	return fmt.Errorf("that %s no longer exists", spec.name)
 }

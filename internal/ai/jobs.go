@@ -64,6 +64,9 @@ func (s *Service) handleEmbed(ctx context.Context, job *store.Job) error {
 		return classify(err)
 	}
 	s.enqueue(ctx, JobNeighbors, doc.ID)
+	if cfg, err := s.LoadConfig(ctx); err == nil && cfg.matchingActive() {
+		s.enqueue(ctx, JobMatch, doc.ID)
+	}
 	return nil
 }
 

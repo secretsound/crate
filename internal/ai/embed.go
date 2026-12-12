@@ -26,6 +26,7 @@ func (s *Service) runEmbed(ctx context.Context, doc *store.Document) error {
 	}
 	pieces := ChunkDocument(pageTexts, text)
 	if len(pieces) == 0 {
+		defer s.means.clear()
 		return s.st.ReplaceChunks(ctx, doc.ID, nil)
 	}
 	texts := make([]string, len(pieces))
@@ -59,5 +60,7 @@ func (s *Service) runEmbed(ctx context.Context, doc *store.Document) error {
 			Model:     model,
 		})
 	}
-	return s.st.ReplaceChunks(ctx, doc.ID, rows)
+	err = s.st.ReplaceChunks(ctx, doc.ID, rows)
+	s.means.clear()
+	return err
 }

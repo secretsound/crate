@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -107,6 +108,69 @@ func isTestInputError(err error) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) getAIActivity(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	a, err := s.ai.MatchActivity(r.Context(), days)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, a)
+	return nil
+}
+
+func (s *Server) rerunAIMatching(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	var body struct {
+		Scope string `json:"scope"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if body.Scope == "" {
+		body.Scope = ai.RerunUnlabeled
+	}
+	n, err := s.ai.RerunMatching(r.Context(), body.Scope)
+	if err != nil {
+		switch {
+		case errors.Is(err, ai.ErrDisabled), errors.Is(err, ai.ErrNoLanguage):
+			return &apiError{http.StatusConflict, "ai_unavailable", err.Error()}
+		}
+		return badRequest("%s", err.Error())
+	}
+	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "ai.match.rerun", "settings", "ai", map[string]any{"scope": body.Scope, "queued": n})
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": n, "scope": body.Scope})
+	return nil
+}
+
+func (s *Server) previewAIMatching(w http.ResponseWriter, r *http.Request) error {
+	if s.ai == nil {
+		return errAIUnavailable
+	}
+	var body struct {
+		DocumentID string `json:"documentId"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if body.DocumentID == "" {
+		return badRequest("documentId is required")
+	}
+	rep, err := s.ai.PreviewMatch(r.Context(), body.DocumentID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("document")
+		}
+		return s.aiErr(err)
+	}
+	writeJSON(w, http.StatusOK, rep)
+	return nil
 }
 
 func (s *Server) listSuggestions(w http.ResponseWriter, r *http.Request) error {

@@ -49,6 +49,7 @@ type Service struct {
 	log    *slog.Logger
 	queue  Enqueuer
 	broker *events.Broker
+	means  meansCache
 
 	// Test seams: when set they replace the configured providers.
 	testEmb      Provider
@@ -79,6 +80,7 @@ func (s *Service) Register(q *jobs.Queue) {
 	q.Register(JobSuggest, s.handleSuggest)
 	q.Register(JobEmbed, s.handleEmbed)
 	q.Register(JobNeighbors, s.handleNeighbors)
+	q.Register(JobMatch, s.handleMatch)
 	s.queue = q
 }
 
@@ -110,7 +112,12 @@ func (s *Service) EnqueueProcessed(ctx context.Context, docID string) {
 		return
 	}
 	s.enqueue(ctx, JobSuggest, docID)
-	s.enqueue(ctx, JobEmbed, docID)
+	if cfg.Embedding.Configured() {
+		// The embed job queues matching when it finishes.
+		s.enqueue(ctx, JobEmbed, docID)
+	} else if cfg.matchingActive() {
+		s.enqueue(ctx, JobMatch, docID)
+	}
 }
 
 // EnqueueSuggest queues a suggestion job.

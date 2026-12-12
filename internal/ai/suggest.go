@@ -27,7 +27,7 @@ func (s *Service) runSuggest(ctx context.Context, doc *store.Document) error {
 	if strings.TrimSpace(text) == "" {
 		return s.st.ReplacePendingSuggestions(ctx, doc.ID, nil)
 	}
-	p, _, err := s.chatter(ctx)
+	p, cfg, err := s.chatter(ctx)
 	if err != nil {
 		return err
 	}
@@ -40,7 +40,32 @@ func (s *Service) runSuggest(ctx context.Context, doc *store.Document) error {
 	if err != nil {
 		return err
 	}
-	return s.st.ReplacePendingSuggestions(ctx, doc.ID, parsed)
+	return s.st.ReplacePendingSuggestions(ctx, doc.ID, dropMatched(parsed, cfg))
+}
+
+// dropMatched removes sender, kind and tag suggestions when the matching
+// pipeline owns those fields, so the same chip does not appear twice.
+func dropMatched(in []store.Suggestion, cfg Config) []store.Suggestion {
+	if !cfg.matchingActive() {
+		return in
+	}
+	owned := map[string]bool{}
+	if cfg.Matching.Targets.Senders {
+		owned["correspondent"] = true
+	}
+	if cfg.Matching.Targets.Kinds {
+		owned["documentType"] = true
+	}
+	if cfg.Matching.Targets.Tags {
+		owned["tags"] = true
+	}
+	out := in[:0:0]
+	for _, sg := range in {
+		if !owned[sg.Field] {
+			out = append(out, sg)
+		}
+	}
+	return out
 }
 
 func (s *Service) catalog(ctx context.Context) (senders, kinds, tags, fields []string) {
