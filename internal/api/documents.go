@@ -258,6 +258,10 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 		}
 		patch.Org.Fields = fields
 	}
+	var beforeFieldValues map[string]any
+	if p.has("fields") {
+		beforeFieldValues, _ = s.store.GetDocumentFieldValues(r.Context(), id)
+	}
 	before, _ := s.store.GetDocument(r.Context(), id)
 	if err := s.store.UpdateDocument(r.Context(), id, patch); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -283,6 +287,11 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	s.emitDocumentChanged(r, before, d)
+	if p.has("fields") {
+		if afterFieldValues, ferr := s.store.GetDocumentFieldValues(r.Context(), id); ferr == nil {
+			s.emitFieldChanges(r, id, beforeFieldValues, afterFieldValues)
+		}
+	}
 	writeJSON(w, http.StatusOK, d)
 	return nil
 }
