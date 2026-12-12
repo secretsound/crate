@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"html"
 	"io"
 	"io/fs"
 	"net/http"
@@ -37,17 +38,23 @@ func newSPAHandler(fsys fs.FS, basePath string) *spaHandler {
 	return h
 }
 
-// injectBasePath exposes the configured base path to the frontend.
+// injectBasePath exposes the configured base path to the frontend. The SPA is
+// built with relative asset URLs, so <base href> must come before any other
+// element in <head> for deep links like /base/documents/x to load assets.
 func injectBasePath(index []byte, basePath string) []byte {
 	bp, _ := json.Marshal(basePath)
-	tag := []byte("<script>window.__CRATE_BASE_PATH__=" + string(bp) + "</script>")
-	if i := bytes.Index(index, []byte("</head>")); i >= 0 {
-		out := make([]byte, 0, len(index)+len(tag))
-		out = append(out, index[:i]...)
-		out = append(out, tag...)
-		return append(out, index[i:]...)
+	tag := []byte(`<base href="` + html.EscapeString(basePath+"/") + `">` +
+		"<script>window.__CRATE_BASE_PATH__=" + string(bp) + "</script>")
+	i := bytes.Index(index, []byte("<head>"))
+	if i >= 0 {
+		i += len("<head>")
+	} else if i = bytes.Index(index, []byte("</head>")); i < 0 {
+		return index
 	}
-	return index
+	out := make([]byte, 0, len(index)+len(tag))
+	out = append(out, index[:i]...)
+	out = append(out, tag...)
+	return append(out, index[i:]...)
 }
 
 func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +62,8 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	// chi's Mount leaves the base path on r.URL.Path.
+	name := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(r.URL.Path, h.basePath)), "/")
 	if name != "" && name != "index.html" && h.fsys != nil {
 		if h.serveFile(w, r, name) {
 			return
