@@ -103,6 +103,10 @@ const entities = useEntities()
 const saveOpen = ref(false)
 const fieldDefs = useFields()
 
+const isoDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
+const after = computed(() => isoDate(afterParam.value))
+const before = computed(() => isoDate(beforeParam.value))
+
 const params = computed<DocumentListParams>(() => {
   const p: DocumentListParams = { sort: sort.value }
   if (tagParam.value) p.tagId = tagParam.value
@@ -152,9 +156,6 @@ const dateFields = computed(() =>
     .map((field) => ({ id: field.id, key: field.key, name: field.name })),
 )
 const day = computed(() => (dayParam.value && /^\d{4}-\d{2}-\d{2}$/.test(dayParam.value) ? dayParam.value : undefined))
-const isoDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
-const after = computed(() => isoDate(afterParam.value))
-const before = computed(() => isoDate(beforeParam.value))
 const shown = computed(() => (day.value ? docs.value.filter((doc) => documentOnDay(doc, day.value!, dateFields.value)) : docs.value))
 const total = computed(() => list.data.value?.pages[0]?.total ?? 0)
 const loading = computed(() => list.isPending.value)
