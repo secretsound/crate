@@ -12,13 +12,9 @@ import {
   Moon,
   Search,
   Settings,
-  Shapes,
   Sun,
   Tag,
-  Trash2,
   Upload,
-  Users,
-  Workflow,
 } from '@lucide/vue'
 import { refDebounced } from '@vueuse/core'
 import { computed, nextTick, ref, watch, type Component } from 'vue'
@@ -32,6 +28,7 @@ import { safeColor } from '@/lib/palette'
 import { usePreferences } from '@/stores/preferences'
 import { useUi } from '@/stores/ui'
 import { cn } from '@/lib/utils'
+import { useNavSections } from './nav'
 
 interface PaletteItem {
   id: string
@@ -50,6 +47,7 @@ const prefs = usePreferences()
 const router = useRouter()
 const folders = useFolders()
 const tags = useTags()
+const nav = useNavSections()
 
 const query = ref('')
 const debounced = refDebounced(query, 180)
@@ -93,13 +91,39 @@ const staticItems = computed<PaletteItem[]>(() => [
   { id: 'p-folders', group: 'pages', label: t('nav.folders'), icon: Folder, run: () => go('/folders') },
   { id: 'p-search', group: 'pages', label: t('nav.search'), icon: Search, run: () => go('/search') },
   { id: 'p-ask', group: 'pages', label: t('nav.ask'), icon: MessageCircle, keywords: 'chat ask archive ai', run: () => go('/ask') },
-  { id: 'p-tags', group: 'pages', label: t('nav.tags'), icon: Tag, run: () => go('/tags') },
-  { id: 'p-corr', group: 'pages', label: t('nav.correspondents'), icon: Users, keywords: 'correspondents from', run: () => go('/correspondents') },
-  { id: 'p-kinds', group: 'pages', label: t('nav.documentTypes'), icon: Shapes, keywords: 'document types', run: () => go('/kinds') },
-  { id: 'p-auto', group: 'pages', label: t('nav.automations'), icon: Workflow, keywords: 'rules notifications workflows', run: () => go('/automations') },
-  { id: 'p-trash', group: 'pages', label: t('nav.trash'), icon: Trash2, keywords: 'deleted restore', run: () => go('/trash') },
-  { id: 'p-settings', group: 'pages', label: t('nav.settings'), icon: Settings, keywords: 'preferences theme accent', run: () => go('/settings') },
+  ...navPages.value,
+  { id: 'p-settings', group: 'pages', label: t('nav.settings'), icon: Settings, keywords: 'preferences theme accent password tokens account', run: () => go('/settings') },
 ])
+
+// Every sidebar section entry is a palette page; these add search words.
+const NAV_KEYWORDS: Record<string, string> = {
+  trash: 'deleted restore',
+  tags: 'labels',
+  entities: 'people persons family pets cats dogs vehicles cars homes properties',
+  correspondents: 'correspondents from senders',
+  kinds: 'document types',
+  sources: 'email cloud webdav ftp upload links scanners',
+  automations: 'rules workflows',
+  fields: 'custom fields metadata',
+  duplicates: 'dupes similar',
+  notifications: 'destinations push email webhook ntfy',
+  users: 'accounts members admin add user invite',
+  jobs: 'queue processing failed retry',
+  system: 'status health ocr version',
+  data: 'import export backup settings file pdf passwords',
+}
+const navPages = computed<PaletteItem[]>(() =>
+  nav.sections.value
+    .flatMap((section) => section.items)
+    .map((item) => ({
+      id: `p-${item.id}`,
+      group: 'pages',
+      label: item.label,
+      icon: item.icon,
+      keywords: NAV_KEYWORDS[item.id],
+      run: () => go(item.to),
+    })),
+)
 
 const folderItems = computed<PaletteItem[]>(() => {
   const all = folders.data.value ?? []

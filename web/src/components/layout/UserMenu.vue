@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
-import { Keyboard, LogOut, Monitor, Moon, Settings, Sun } from '@lucide/vue'
+import { Bookmark, FileText, FolderTree, Keyboard, LogOut, MessageCircle, Monitor, Moon, Settings, Sun } from '@lucide/vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as api from '@/api'
@@ -8,16 +9,42 @@ import Avatar from '@/components/ui/Avatar.vue'
 import DropdownMenuContent from '@/components/ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '@/components/ui/DropdownMenuItem.vue'
 import { menuItemClass, menuLabelClass, menuSeparatorClass } from '@/components/ui/menu-styles'
-import { useMe, queryClient } from '@/queries'
+import { useMe, useSavedViews, queryClient } from '@/queries'
 import { usePreferences, type Theme } from '@/stores/preferences'
 import { useUi } from '@/stores/ui'
 import { cn } from '@/lib/utils'
+import { useIsMobile } from '@/composables/useBreakpoints'
+import { useNavSections, type NavLink } from './nav'
 
 const { t } = useI18n()
 const me = useMe()
 const prefs = usePreferences()
 const ui = useUi()
 const router = useRouter()
+const isMobile = useIsMobile()
+const nav = useNavSections()
+const saved = useSavedViews()
+// Phones have no sidebar, so the account menu carries its sections; the
+// bottom bar already covers Home, Inbox and Search.
+const menuTop = computed<NavLink[]>(() =>
+  isMobile.value
+    ? [
+        { id: 'ask', to: '/ask', icon: MessageCircle, label: t('nav.ask') },
+        { id: 'documents', to: '/documents', icon: FileText, label: t('nav.allDocuments') },
+      ]
+    : [],
+)
+const menuSections = computed(() => {
+  if (!isMobile.value) return []
+  const smart: NavLink[] = (saved.data.value ?? [])
+    .filter((v) => v.showInSidebar)
+    .map((v) => ({ id: `view-${v.id}`, to: v.query.replace(/^\?/, '') ? `/documents?${v.query.replace(/^\?/, '')}` : '/documents', icon: Bookmark, label: v.name }))
+  return nav.sections.value.map((section) =>
+    section.id === 'library'
+      ? { ...section, items: [{ id: 'folders', to: '/folders', icon: FolderTree, label: t('nav.folders') }, ...smart, ...section.items] }
+      : section,
+  )
+})
 
 const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
   { value: 'light', icon: Sun, label: 'topbar.themeLight' },
@@ -43,7 +70,10 @@ async function signOut() {
     >
       <Avatar :name="me.data.value?.displayName || me.data.value?.username || '?'" />
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" class="w-60">
+    <DropdownMenuContent
+      align="end"
+      class="w-60 max-h-[var(--reka-dropdown-menu-content-available-height)] overflow-y-auto scrollbar-thin"
+    >
       <div class="px-2 py-2">
         <div class="truncate text-sm font-medium">{{ me.data.value?.displayName || me.data.value?.username }}</div>
         <div class="truncate text-xs text-muted-foreground">{{ me.data.value?.email || me.data.value?.username }}</div>
@@ -65,8 +95,21 @@ async function signOut() {
       <DropdownMenuItem shortcut="?" @select="ui.shortcutsOpen = true">
         <Keyboard /> {{ t('topbar.shortcuts') }}
       </DropdownMenuItem>
-      <DropdownMenuItem @select="router.push('/settings')"> <Settings /> {{ t('nav.settings') }} </DropdownMenuItem>
+      <template v-if="menuTop.length">
+        <DropdownMenuSeparator :class="menuSeparatorClass" />
+        <DropdownMenuItem v-for="item in menuTop" :key="item.id" @select="router.push(item.to)">
+          <component :is="item.icon" /> {{ item.label }}
+        </DropdownMenuItem>
+      </template>
+      <template v-for="section in menuSections" :key="section.id">
+        <DropdownMenuSeparator :class="menuSeparatorClass" />
+        <div :class="menuLabelClass">{{ section.label }}</div>
+        <DropdownMenuItem v-for="item in section.items" :key="item.id" @select="router.push(item.to)">
+          <component :is="item.icon" /> {{ item.label }}
+        </DropdownMenuItem>
+      </template>
       <DropdownMenuSeparator :class="menuSeparatorClass" />
+      <DropdownMenuItem @select="router.push('/settings')"> <Settings /> {{ t('nav.settings') }} </DropdownMenuItem>
       <DropdownMenuItem @select="signOut"> <LogOut /> {{ t('topbar.signOut') }} </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenuRoot>

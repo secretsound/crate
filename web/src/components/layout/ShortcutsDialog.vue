@@ -38,6 +38,16 @@ const groups: { title: string; items: { keys: string[]; label: string; seq?: boo
       { keys: ['Delete'], label: 'shortcuts.deleteSelection' },
     ],
   },
+  {
+    title: 'inbox.title',
+    items: [
+      { keys: ['J'], label: 'shortcuts.inboxNext' },
+      { keys: ['K'], label: 'shortcuts.inboxPrev' },
+      { keys: ['E'], label: 'shortcuts.inboxDone' },
+      { keys: ['T'], label: 'shortcuts.inboxTag' },
+      { keys: ['F'], label: 'shortcuts.inboxFolder' },
+    ],
+  },
 ]
 </script>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, Check, FileText, HardDrive, Inbox, Loader, Mail, Shield, Smartphone, Upload, FolderPlus, X } from '@lucide/vue'
+import { ArrowRight, Check, FileText, HardDrive, Inbox, Link2, Loader, Mail, PinOff, Shield, Smartphone, Upload, FolderPlus, X } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -10,22 +10,28 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import Tip from '@/components/ui/Tip.vue'
 import DocumentCard from '@/components/documents/DocumentCard.vue'
 import { useDocLookups } from '@/components/documents/useDocLookups'
-import { useDocumentList, useMe, useStats } from '@/queries'
+import { useDocumentList, useMe, useSavedViews, useSourcesStatus, useStats } from '@/queries'
 import { formatBytes, formatNumber } from '@/lib/format'
 import { usePreferences } from '@/stores/preferences'
 import { useUi } from '@/stores/ui'
 import { installPrompt, isStandalone, promptInstall } from '@/pwa'
 import { notify } from '@/lib/notify'
+import { updateSavedView } from '@/composables/useSavedViewActions'
 import { cn } from '@/lib/utils'
 
 const { t, locale } = useI18n()
 const router = useRouter()
 const me = useMe()
+const isAdmin = computed(() => me.data.value?.role === 'admin')
+const sourceStatus = useSourcesStatus(isAdmin)
 const stats = useStats()
 const prefs = usePreferences()
 const ui = useUi()
 const look = useDocLookups()
 const recent = useDocumentList(() => ({ sort: '-createdAt', limit: 12 }))
+const saved = useSavedViews()
+const pinned = computed(() => (saved.data.value ?? []).filter((v) => v.pinToDashboard))
+const reviewCount = computed(() => stats.data.value?.needsReview ?? stats.data.value?.inbox ?? 0)
 const recentDocs = computed(() => recent.data.value?.pages[0]?.items.slice(0, 12) ?? [])
 
 const greeting = computed(() => {
@@ -39,7 +45,7 @@ const statCards = computed(() => {
   const s = stats.data.value
   return [
     { label: t('home.statDocuments'), value: s ? formatNumber(s.documents, locale.value) : '', icon: FileText, to: '/documents' },
-    { label: t('home.statInbox'), value: s ? formatNumber(s.inbox, locale.value) : '', icon: Inbox, to: '/inbox' },
+    { label: t('home.statInbox'), value: s ? formatNumber(s.needsReview ?? s.inbox, locale.value) : '', icon: Inbox, to: '/inbox' },
     { label: t('home.statProcessing'), value: s ? formatNumber(s.processing, locale.value) : '', icon: Loader, to: '/documents?view=list' },
     { label: t('home.statStorage'), value: s ? formatBytes(s.storageBytes, locale.value) : '', icon: HardDrive, to: '/settings' },
   ]
@@ -53,7 +59,8 @@ const checklist = computed(() => {
     { id: 'upload', icon: Upload, title: t('home.checkUpload'), hint: t('home.checkUploadHint'), done: !!s && s.documents > 0, action: () => ui.openFilePicker() },
     { id: 'folder', icon: FolderPlus, title: t('home.checkFolder'), hint: t('home.checkFolderHint'), done: !!s && s.folders > 0, action: () => ui.requestNewFolder(null) },
     { id: 'install', icon: Smartphone, title: t('home.checkInstall'), hint: t('home.checkInstallHint'), done: installDone.value, action: install },
-    { id: 'email', icon: Mail, title: t('home.checkEmail'), hint: t('home.checkEmailHint'), done: false, soon: true },
+    { id: 'email', icon: Mail, title: t('home.checkEmail'), hint: t('home.checkEmailHint'), done: (sourceStatus.data.value?.email.accounts ?? 0) > 0, action: () => router.push('/settings/sources?tab=email') },
+    { id: 'request', icon: Link2, title: t('home.checkRequest'), hint: t('home.checkRequestHint'), done: (sourceStatus.data.value?.fileRequests.active ?? 0) > 0, action: () => router.push('/settings/sources?tab=requests') },
     { id: 'backup', icon: Shield, title: t('home.checkBackup'), hint: t('home.checkBackupHint'), done: false, soon: true },
   ]
 })
@@ -101,6 +108,31 @@ const isEmpty = computed(() => stats.isSuccess.value && stats.data.value?.docume
       </RouterLink>
     </section>
 
+    <section v-if="pinned.length" class="mb-8" :aria-label="t('home.smartFolders')">
+      <h2 class="mb-3 text-[15px] font-semibold tracking-tight">{{ t('home.smartFolders') }}</h2>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <RouterLink
+          v-for="view in pinned"
+          :key="view.id"
+          :to="view.query ? `/documents?${view.query.replace(/^\?/, '')}` : '/documents'"
+          class="relative rounded-xl border border-border bg-card p-4 pr-10 shadow-xs hover:border-border-strong"
+        >
+          <button
+            type="button"
+            class="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+            :aria-label="t('views.unpin')"
+            @click.stop.prevent="updateSavedView(view.id, { pinToDashboard: false })"
+          >
+            <PinOff class="size-3.5" />
+          </button>
+          <div class="truncate text-sm font-medium">{{ view.name }}</div>
+          <div v-if="view.count != null" class="mt-1 text-xs text-muted-foreground tabular">
+            {{ t('common.documentsCount', { count: view.count }, view.count) }}
+          </div>
+        </RouterLink>
+      </div>
+    </section>
+
     <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <section aria-labelledby="recent-title" class="min-w-0">
         <div class="mb-3 flex items-center justify-between">
@@ -143,12 +175,12 @@ const isEmpty = computed(() => stats.isSuccess.value && stats.data.value?.docume
           </div>
           <div class="mt-3 text-sm text-muted-foreground">
             <Skeleton v-if="stats.isPending.value" class="h-4 w-40" />
-            <template v-else-if="stats.data.value?.inbox">
-              {{ t('home.inboxPending', { count: stats.data.value.inbox }, stats.data.value.inbox) }}
+            <template v-else-if="reviewCount">
+              {{ t('home.inboxPending', { count: reviewCount }, reviewCount) }}
             </template>
             <template v-else>{{ t('home.inboxClear') }}</template>
           </div>
-          <Button v-if="stats.data.value?.inbox" variant="outline" size="sm" class="mt-3 w-full" @click="router.push('/inbox')">
+          <Button v-if="reviewCount" variant="outline" size="sm" class="mt-3 w-full" @click="router.push('/inbox')">
             {{ t('home.reviewInbox') }} <ArrowRight class="size-3.5" />
           </Button>
         </section>

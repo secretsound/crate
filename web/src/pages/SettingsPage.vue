@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { Check, CheckCircle2, Monitor, Moon, Smartphone, Sun, Workflow, XCircle } from '@lucide/vue'
+import { BellRing, Check, Monitor, Moon, Smartphone, Sun, UserCog } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Avatar from '@/components/ui/Avatar.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
-import Skeleton from '@/components/ui/Skeleton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AISection from '@/components/settings/AISection.vue'
 import PasswordSection from '@/components/settings/PasswordSection.vue'
 import TokensSection from '@/components/settings/TokensSection.vue'
-import UsersSection from '@/components/settings/UsersSection.vue'
-import { useMe, useSystemStatus } from '@/queries'
+import { useMe } from '@/queries'
 import { ACCENTS, ACCENT_SWATCH } from '@/lib/palette'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -24,7 +22,6 @@ const router = useRouter()
 const prefs = usePreferences()
 const me = useMe()
 const isAdmin = computed(() => me.data.value?.role === 'admin')
-const system = useSystemStatus(isAdmin)
 
 const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
   { value: 'light', icon: Sun, label: 'topbar.themeLight' },
@@ -132,63 +129,30 @@ const themes: { value: Theme; icon: typeof Sun; label: string }[] = [
         </p>
       </section>
 
-      <section v-if="isAdmin" class="flex items-start gap-4 rounded-xl border border-border bg-card p-5 shadow-xs">
-        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><Workflow class="size-4" /></div>
+      <PasswordSection />
+      <TokensSection />
+
+      <section class="flex items-start gap-4 rounded-xl border border-border bg-card p-5 shadow-xs">
+        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><BellRing class="size-4" /></div>
         <div class="min-w-0 flex-1">
-          <h2 class="text-[15px] font-semibold tracking-tight">{{ t('settings.automations') }}</h2>
-          <p class="mt-0.5 text-sm text-muted-foreground">{{ t('settings.automationsBody') }}</p>
-          <Button class="mt-3" variant="secondary" @click="router.push('/automations')">{{ t('settings.openAutomations') }}</Button>
+          <h2 class="text-[15px] font-semibold tracking-tight">{{ t('settings.notifications') }}</h2>
+          <p class="mt-0.5 text-sm text-muted-foreground">{{ t('settings.notificationsBody') }}</p>
+          <Button class="mt-3" variant="secondary" @click="router.push('/automations/destinations')">{{ t('settings.openNotifications') }}</Button>
         </div>
       </section>
 
       <AISection v-if="isAdmin" />
-      <PasswordSection />
-      <TokensSection />
-      <UsersSection v-if="isAdmin" />
 
-      <!-- System -->
-      <section class="rounded-xl border border-border bg-card p-5 shadow-xs" aria-labelledby="s-system">
-        <h2 id="s-system" class="text-[15px] font-semibold tracking-tight">{{ t('settings.system') }}</h2>
-        <p class="mt-0.5 text-sm text-muted-foreground">{{ isAdmin ? t('settings.systemBody') : t('settings.adminOnly') }}</p>
-        <dl v-if="isAdmin" class="mt-4 divide-y divide-border text-sm">
-          <template v-if="system.data.value">
-            <div class="flex items-center justify-between py-2.5">
-              <dt class="text-muted-foreground">{{ t('settings.version') }}</dt>
-              <dd class="font-mono text-[13px]">{{ system.data.value.version }}</dd>
-            </div>
-            <div class="flex items-center justify-between py-2.5">
-              <dt class="text-muted-foreground">{{ t('settings.database') }}</dt>
-              <dd>{{ system.data.value.database }}</dd>
-            </div>
-            <div class="flex items-center justify-between py-2.5">
-              <dt class="text-muted-foreground">{{ t('settings.ocr') }}</dt>
-              <dd class="flex items-center gap-1.5">
-                <CheckCircle2 v-if="system.data.value.ocrAvailable" class="size-4 text-success" />
-                <XCircle v-else class="size-4 text-destructive" />
-                {{ system.data.value.ocrAvailable ? t('settings.available') : t('settings.unavailable') }}
-              </dd>
-            </div>
-            <div class="flex items-center justify-between py-2.5">
-              <dt class="text-muted-foreground">{{ t('settings.thumbnails') }}</dt>
-              <dd class="flex items-center gap-1.5">
-                <CheckCircle2 v-if="system.data.value.thumbnailerAvailable" class="size-4 text-success" />
-                <XCircle v-else class="size-4 text-destructive" />
-                {{ system.data.value.thumbnailerAvailable ? t('settings.available') : t('settings.unavailable') }}
-              </dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 py-2.5">
-              <dt class="text-muted-foreground">{{ t('settings.queue') }}</dt>
-              <dd class="text-right tabular">{{ t('settings.queueDetail', system.data.value.queue) }}</dd>
-            </div>
-            <div class="flex items-center justify-between py-2.5">
-              <dt class="text-muted-foreground">{{ t('settings.lowResource') }}</dt>
-              <dd>{{ system.data.value.lowResource ? t('settings.on') : t('settings.off') }}</dd>
-            </div>
-          </template>
-          <template v-else>
-            <div v-for="i in 5" :key="i" class="flex justify-between py-3"><Skeleton class="h-4 w-32" /><Skeleton class="h-4 w-24" /></div>
-          </template>
-        </dl>
+      <section v-if="isAdmin" class="flex items-start gap-4 rounded-xl border border-border bg-card p-5 shadow-xs" data-testid="settings-admin-link">
+        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><UserCog class="size-4" /></div>
+        <div class="min-w-0 flex-1">
+          <h2 class="text-[15px] font-semibold tracking-tight">{{ t('nav.users') }}</h2>
+          <p class="mt-0.5 text-sm text-muted-foreground">{{ t('admin.settingsUsersLink') }}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <Button variant="secondary" @click="router.push('/admin/users')">{{ t('admin.openUsers') }}</Button>
+            <Button variant="ghost" @click="router.push('/admin/system')">{{ t('admin.openSystem') }}</Button>
+          </div>
+        </div>
       </section>
     </div>
   </div>

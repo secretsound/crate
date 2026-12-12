@@ -11,6 +11,8 @@ declare module 'vue-router' {
     title?: string
     /** Browse location kind for BrowsePage. */
     location?: 'all' | 'inbox' | 'folder'
+    /** Only administrators may open the route. */
+    admin?: boolean
   }
 }
 
@@ -23,8 +25,8 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'inbox',
         name: 'inbox',
-        component: () => import('@/pages/BrowsePage.vue'),
-        meta: { title: 'nav.inbox', location: 'inbox' },
+        component: () => import('@/pages/InboxPage.vue'),
+        meta: { title: 'nav.inbox' },
       },
       {
         path: 'documents',
@@ -57,6 +59,42 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/DocumentTypesPage.vue'),
         meta: { title: 'nav.documentTypes' },
       },
+      { path: 'entities', name: 'entities', component: () => import('@/pages/EntitiesPage.vue'), meta: { title: 'nav.entities' } },
+      { path: 'people', redirect: (to) => ({ path: '/entities', query: to.query }) },
+      { path: 'fields', name: 'fields', component: () => import('@/pages/FieldsPage.vue'), meta: { title: 'nav.fields' } },
+      { path: 'duplicates', name: 'duplicates', component: () => import('@/pages/DuplicatesPage.vue'), meta: { title: 'nav.duplicates' } },
+      {
+        path: 'duplicates/:id',
+        name: 'duplicate',
+        component: () => import('@/pages/DuplicateComparePage.vue'),
+        meta: { title: 'duplicates.compare' },
+      },
+      { path: 'jobs', redirect: (to) => ({ name: 'jobs', query: to.query }) },
+      { path: 'admin', redirect: { name: 'admin-users' } },
+      {
+        path: 'admin/users',
+        name: 'admin-users',
+        component: () => import('@/pages/admin/UsersPage.vue'),
+        meta: { title: 'nav.users', admin: true },
+      },
+      {
+        path: 'admin/jobs',
+        name: 'jobs',
+        component: () => import('@/pages/JobsPage.vue'),
+        meta: { title: 'nav.jobs', admin: true },
+      },
+      {
+        path: 'admin/system',
+        name: 'system',
+        component: () => import('@/pages/admin/SystemPage.vue'),
+        meta: { title: 'nav.system', admin: true },
+      },
+      {
+        path: 'admin/data',
+        name: 'admin-data',
+        component: () => import('@/pages/admin/DataPage.vue'),
+        meta: { title: 'nav.importExport', admin: true },
+      },
       { path: 'trash', name: 'trash', component: () => import('@/pages/TrashPage.vue'), meta: { title: 'nav.trash' } },
       {
         path: 'automations',
@@ -88,6 +126,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/SettingsPage.vue'),
         meta: { title: 'nav.settings' },
       },
+      {
+        path: 'sources',
+        name: 'sources',
+        component: () => import('@/pages/SourcesPage.vue'),
+        meta: { title: 'nav.sources' },
+      },
+      { path: 'settings/sources', redirect: (to) => ({ name: 'sources', query: to.query, hash: to.hash }) },
       { path: 'share', name: 'share', component: () => import('@/pages/SharePage.vue'), meta: { title: 'share.title' } },
       { path: 'ask', name: 'ask', component: () => import('@/pages/AskPage.vue'), meta: { title: 'nav.ask' } },
       {
@@ -97,6 +142,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'notFound.title' },
       },
     ],
+  },
+  {
+    path: '/u/:token',
+    name: 'upload-link',
+    component: () => import('@/pages/UploadLinkPage.vue'),
+    meta: { public: true, title: 'sources.public.title' },
   },
   {
     path: '/login',
@@ -135,7 +186,8 @@ router.beforeEach(async (to) => {
 
   if (to.meta.public) return true
   try {
-    await queryClient.fetchQuery({ queryKey: qk.me, queryFn: api.auth.me, staleTime: 5 * 60_000 })
+    const me = await queryClient.fetchQuery({ queryKey: qk.me, queryFn: api.auth.me, staleTime: 5 * 60_000 })
+    if (to.matched.some((r) => r.meta.admin) && me.role !== 'admin') return { name: 'home' }
     return true
   } catch (err) {
     if (err instanceof ApiError && err.isUnauthorized) {

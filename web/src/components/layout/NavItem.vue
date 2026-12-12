@@ -6,15 +6,19 @@ import Tip from '@/components/ui/Tip.vue'
 
 defineOptions({ inheritAttrs: false })
 
-defineProps<{
-  to: RouteLocationRaw
-  icon: Component
-  label: string
-  badge?: number
-  collapsed?: boolean
-  active?: boolean
-  exact?: boolean
-}>()
+withDefaults(
+  defineProps<{
+    to: RouteLocationRaw
+    icon: Component
+    label: string
+    badge?: number
+    collapsed?: boolean
+    active?: boolean
+    exact?: boolean
+  }>(),
+  // Absent boolean props cast to false; keep undefined so route matching applies.
+  { active: undefined },
+)
 </script>
 
 <template>
