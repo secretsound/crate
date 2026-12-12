@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarDays, FolderTree, GalleryVerticalEnd, LayoutGrid, List, Waypoints } from '@lucide/vue'
+import { CalendarDays, Columns3, FolderTree, GalleryVerticalEnd, LayoutGrid, List, Waypoints } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -14,7 +14,6 @@ const model = defineModel<ViewMode>({ required: true })
 const { t } = useI18n()
 
 const options = computed<SegmentOption<ViewMode>[]>(() => {
-  const soon = t('common.comingSoon')
   const list: SegmentOption<ViewMode>[] = []
   if (props.allowFolders) list.push({ value: 'folders', label: t('browse.viewFolders'), icon: FolderTree })
   list.push(
@@ -23,9 +22,10 @@ const options = computed<SegmentOption<ViewMode>[]>(() => {
   )
   if (props.showComingSoon) {
     list.push(
-      { value: 'timeline', label: t('browse.viewTimeline'), icon: GalleryVerticalEnd, hint: `${t('browse.viewTimeline')} · ${soon}` },
-      { value: 'calendar', label: t('browse.viewCalendar'), icon: CalendarDays, hint: `${t('browse.viewCalendar')} · ${soon}` },
-      { value: 'graph', label: t('browse.viewGraph'), icon: Waypoints, hint: `${t('browse.viewGraph')} · ${soon}` },
+      { value: 'timeline', label: t('browse.viewTimeline'), icon: GalleryVerticalEnd },
+      { value: 'calendar', label: t('browse.viewCalendar'), icon: CalendarDays },
+      { value: 'board', label: t('browse.viewBoard'), icon: Columns3 },
+      { value: 'graph', label: t('browse.viewGraph'), icon: Waypoints },
     )
   }
   return list

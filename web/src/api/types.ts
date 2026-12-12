@@ -67,6 +67,9 @@ export interface Document {
   updatedAt: string
   hasArchive: boolean
   notes: string
+  needsReview?: boolean
+  /** Custom field values keyed by field id. */
+  fields?: Record<string, unknown>
 }
 
 export type UploadedDocument = Document & { duplicate?: boolean }
@@ -102,6 +105,9 @@ export interface DocumentPatch {
   documentDate?: string | null
   asn?: number | null
   notes?: string | null
+  needsReview?: boolean
+  /** Field id to a JSON value. Null clears the value. */
+  fields?: Record<string, unknown>
 }
 
 export type BulkAction = 'delete' | 'move' | 'addTags' | 'removeTags' | 'setCorrespondent' | 'setDocumentType'
@@ -203,4 +209,15 @@ export interface Items<T> {
 
 export interface ApiErrorBody {
   error: { code: string; message: string }
+}
+
+export type FieldType = 'text' | 'longtext' | 'number' | 'money' | 'date' | 'boolean' | 'url' | 'select' | 'multiselect' | 'document' | 'person'
+
+export interface FieldDefinition {
+  id: ID
+  name: string
+  key: string
+  type: FieldType
+  options?: { choices?: string[]; currency?: string }
+  description?: string
 }

@@ -161,6 +161,7 @@
     "viewGallery": "Gallery",
     "viewTimeline": "Timeline",
     "viewCalendar": "Calendar",
+    "viewBoard": "Board",
     "viewGraph": "Graph",
     "layoutGrid": "Grid",
     "layoutList": "List",
@@ -173,6 +174,7 @@
     "sortDateOld": "Document date, oldest",
     "columns": "Columns",
     "filteredBy": "Filtered by",
+    "onDay": "On {date}",
     "clearFilters": "Clear filters",
     "subfolders": "Folders",
     "documents": "Documents",
@@ -913,5 +915,55 @@
     "indigo": "Indigo",
     "violet": "Violet",
     "pink": "Pink"
+  },
+  "timeline": {
+    "scrubber": "Jump to a month",
+    "jump": "Jump to {label}",
+    "undated": "No date",
+    "empty": "Nothing on this timeline",
+    "emptyBody": "Documents show up here by the date on them, or by the day they were added."
+  },
+  "calendar": {
+    "prev": "Previous month",
+    "next": "Next month",
+    "today": "Today",
+    "document": "Document date",
+    "due": "Due",
+    "expiry": "Expires",
+    "other": "Other date",
+    "emptyDay": "Nothing on this day",
+    "pickDay": "Choose a day to filter the archive.",
+    "empty": "No dated documents",
+    "emptyBody": "Dates on documents, and due or expiry dates, show up on the calendar."
+  },
+  "board": {
+    "inbox": "Inbox",
+    "review": "To review",
+    "filed": "Filed",
+    "inboxHint": "Needs review, or not filed yet",
+    "reviewHint": "Still processing, or failed",
+    "filedHint": "Has a folder or tags",
+    "unpaid": "Unpaid",
+    "paid": "Paid",
+    "empty": "No documents to sort",
+    "emptyBody": "Upload something and it will land in a column.",
+    "columnEmpty": "Nothing here",
+    "drop": "Drop documents here",
+    "move": "Move to"
+  },
+  "graph": {
+    "mode": "Graph mode",
+    "neighborhood": "Neighborhood",
+    "explore": "Explore",
+    "similarity": "Similarity",
+    "score": "{percent}%",
+    "around": "Around {title}",
+    "truncated": "Showing {count} documents. The rest of the graph is hidden so it stays readable.",
+    "fallback": "This browser can’t draw the graph, so here’s a list instead.",
+    "canvas": "Similarity graph, {count} documents",
+    "empty": "Nothing to connect yet",
+    "emptyBody": "Documents show up here when they share a folder, tags, or similar text.",
+    "unavailable": "Similarity isn’t available yet",
+    "unavailableBody": "The graph will fill in once related documents have been compared."
   }
 }

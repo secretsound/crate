@@ -4,7 +4,7 @@ import { computed, watchEffect } from 'vue'
 import { ACCENTS, type Accent } from '@/lib/palette'
 
 export type Theme = 'light' | 'dark' | 'system'
-export type ViewMode = 'folders' | 'list' | 'gallery' | 'timeline' | 'calendar' | 'graph'
+export type ViewMode = 'folders' | 'list' | 'gallery' | 'timeline' | 'calendar' | 'board' | 'graph'
 export type Layout = 'grid' | 'list'
 
 export const TABLE_COLUMNS = [

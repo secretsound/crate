@@ -131,3 +131,7 @@ export function useSystemStatus(enabled: MaybeRefOrGetter<boolean> = true) {
     refetchInterval: 15_000,
   })
 }
+
+export function useFields() {
+  return useQuery({ queryKey: qk.fields, queryFn: api.fields.list, select: (d) => d.items, staleTime: 60_000 })
+}

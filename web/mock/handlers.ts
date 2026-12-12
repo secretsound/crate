@@ -33,6 +33,7 @@ import { emitDocument, emitJob } from './events'
 import { generatePdf } from './pdf'
 import { hashStr, int, mulberry32 } from './rand'
 import { registerAutomationRoutes } from './automations'
+import { registerGraphRoutes } from './graph'
 import { search } from './search'
 import { generateThumbnail } from './thumb'
 
@@ -848,6 +849,7 @@ route('PATCH', '/settings', async (req) => {
 })
 
 registerAutomationRoutes(route, { bad, notFound, forbidden })
+registerGraphRoutes(route, { notFound })
 
 route('GET', '/system/status', () => {
   const live = liveDocs()

@@ -14,11 +14,13 @@
     "npm:@vueuse/core@^15.1.0": "15.1.0_vue@3.5.47_typescript@5.9.3",
     "npm:class-variance-authority@0.7": "0.7.1",
     "npm:clsx@^2.1.0": "2.1.1",
+    "npm:graphology@0.26": "0.26.0_graphology-types@0.24.8",
     "npm:histoire@1.0.0-beta.6": "1.0.0-beta.6_vite@8.4.2_vitest@5.1.2__@types+node@24.19.5__jsdom@27.4.0__vite@8.4.2__esbuild@0.27.7__jiti@2.7.0__msw@2.15.0__typescript@5.9.3_@types+node@24.19.5_hono@4.13.24_typescript@5.9.3_vue@3.5.47",
     "npm:jsdom@^31.2.0": "31.2.0",
     "npm:pdfjs-dist@^6.5.0": "6.5.438",
     "npm:pinia@3": "3.0.4_typescript@5.9.3_vue@3.5.47",
     "npm:reka-ui@^2.12.0": "2.12.0_vue@3.5.47_typescript@5.9.3",
+    "npm:sigma@^4.0.6": "4.0.6_graphology-types@0.24.8",
     "npm:tailwind-merge@^3.7.0": "3.7.3",
     "npm:tailwindcss@^4.3.0": "4.3.5",
     "npm:tw-animate-css@^1.4.0": "1.4.0",
@@ -2999,6 +3001,9 @@
     "eta@4.6.1": {
       "integrity": "sha512-odwOCWIEfyStcDCfVBp54924ZnaqXxUUHR9HV8Mt+Kir9pA+EfJ6V8alZRZlLjthQ5jz+Ibm8kscnMYp9qXpMA=="
     },
+    "events@3.3.0": {
+      "integrity": "sha512-mQw+2fkQbALzQ7V0MY0IqdnXNOeTtP4r0lN9z7AAawCXgqea7bDii20AYrIBrFd/Hx0M2Ocz6S111CaFkUcb0Q=="
+    },
     "expect-type@1.4.0": {
       "integrity": "sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA=="
     },
@@ -3243,6 +3248,22 @@
     },
     "graceful-fs@4.2.12": {
       "integrity": "sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw=="
+    },
+    "graphology-types@0.24.8": {
+      "integrity": "sha512-hDRKYXa8TsoZHjgEaysSRyPdT6uB78Ci8WnjgbStlQysz7xR52PInxNsmnB7IBOM1BhikxkNyCVEFgmPKnpx3Q=="
+    },
+    "graphology-utils@2.5.2_graphology-types@0.24.8": {
+      "integrity": "sha512-ckHg8MXrXJkOARk56ZaSCM1g1Wihe2d6iTmz1enGOz4W/l831MBCKSayeFQfowgF8wd+PQ4rlch/56Vs/VZLDQ==",
+      "dependencies": [
+        "graphology-types"
+      ]
+    },
+    "graphology@0.26.0_graphology-types@0.24.8": {
+      "integrity": "sha512-8SSImzgUUYC89Z042s+0r/vMibY7GX/Emz4LDO5e7jYXhuoWfHISPFJYjpRLUSJGq6UQ6xlenvX1p/hJdfXuXg==",
+      "dependencies": [
+        "events",
+        "graphology-types"
+      ]
     },
     "graphql@16.15.0": {
       "integrity": "sha512-32kz9FecohDiC/tgcViwnRXM7HFBVTPiW7pHO+DikKOI5KjhU/jNULOReXsrFqt2WAYbE9xFXsTffJw6iTO8qw=="
@@ -4587,6 +4608,13 @@
         "side-channel-weakmap"
       ]
     },
+    "sigma@4.0.6_graphology-types@0.24.8": {
+      "integrity": "sha512-3yD7On7NLHGMkBcG2fyhIECxkliqZ+lVcTBS1Lfm/qnndQVGMB+Xp2qL1A/co1qUJAM5bKank3cSrNO5L6J9Zw==",
+      "dependencies": [
+        "events",
+        "graphology-utils"
+      ]
+    },
     "signal-exit@4.1.0": {
       "integrity": "sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw=="
     },
@@ -5517,11 +5545,13 @@
         "npm:@vueuse/core@^15.1.0",
         "npm:class-variance-authority@0.7",
         "npm:clsx@^2.1.0",
+        "npm:graphology@0.26",
         "npm:histoire@1.0.0-beta.6",
         "npm:jsdom@^31.2.0",
         "npm:pdfjs-dist@^6.5.0",
         "npm:pinia@3",
         "npm:reka-ui@^2.12.0",
+        "npm:sigma@^4.0.6",
         "npm:tailwind-merge@^3.7.0",
         "npm:tailwindcss@^4.3.0",
         "npm:tw-animate-css@^1.4.0",

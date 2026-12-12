@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { FileText, FolderPlus, Inbox, LayoutGrid, List, SearchX, Sparkles, Upload, X, FolderX } from '@lucide/vue'
+import { FileText, FolderPlus, Inbox, LayoutGrid, List, SearchX, Upload, X, FolderX } from '@lucide/vue'
 import { onKeyStroke } from '@vueuse/core'
-import { computed, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import type { DocumentListParams, DocumentSort } from '@/api'
@@ -14,26 +14,30 @@ import SortMenu from '@/components/documents/SortMenu.vue'
 import DocumentTable from '@/components/documents/DocumentTable.vue'
 import DocumentGallery from '@/components/documents/DocumentGallery.vue'
 import FolderView from '@/components/documents/FolderView.vue'
+import TimelineView from '@/components/documents/TimelineView.vue'
+import CalendarView from '@/components/documents/CalendarView.vue'
+import BoardView from '@/components/documents/BoardView.vue'
 import BulkActionBar from '@/components/documents/BulkActionBar.vue'
 import Breadcrumbs from '@/components/documents/Breadcrumbs.vue'
 import TagPill from '@/components/documents/TagPill.vue'
-import { useDocumentList, useFolders, useLookups } from '@/queries'
+import { useDocumentList, useFields, useFolders, useLookups } from '@/queries'
 import { childFolders, folderAncestors } from '@/lib/folder-tree'
 import { safeColor } from '@/lib/palette'
 import { isTypingTarget } from '@/lib/utils'
-import { formatNumber } from '@/lib/format'
+import { documentOnDay } from '@/lib/calendar'
+import { formatDate, formatNumber } from '@/lib/format'
 import { useSelection } from '@/composables/useSelection'
 import { useQueryParam } from '@/composables/useQueryState'
 import { trashDocuments } from '@/composables/useDocumentActions'
-import { useIsMobile } from '@/composables/useBreakpoints'
 import { usePreferences, type Layout, type ViewMode } from '@/stores/preferences'
 import { useUi } from '@/stores/ui'
+
+const GraphView = defineAsyncComponent(() => import('@/components/documents/GraphView.vue'))
 
 const { t, locale } = useI18n()
 const route = useRoute()
 const prefs = usePreferences()
 const ui = useUi()
-const isMobile = useIsMobile()
 const folders = useFolders()
 const lookups = useLookups()
 
@@ -43,7 +47,7 @@ const folderId = computed(() => (typeof route.params.folderId === 'string' && ro
 const locationKey = computed(() => (location.value === 'folder' ? 'folders' : location.value))
 const allowFolders = computed(() => location.value === 'folder')
 
-const VIEWS: ViewMode[] = ['folders', 'list', 'gallery', 'timeline', 'calendar', 'graph']
+const VIEWS: ViewMode[] = ['folders', 'list', 'gallery', 'timeline', 'calendar', 'board', 'graph']
 const viewParam = useQueryParam('view')
 const view = computed<ViewMode>({
   get: () => {
@@ -74,6 +78,8 @@ const sort = computed<DocumentSort>({
 const tagParam = useQueryParam('tag')
 const fromParam = useQueryParam('from')
 const kindParam = useQueryParam('kind')
+const dayParam = useQueryParam('day')
+const fieldDefs = useFields()
 
 const params = computed<DocumentListParams>(() => {
   const p: DocumentListParams = { sort: sort.value }
@@ -88,13 +94,20 @@ const params = computed<DocumentListParams>(() => {
   return p
 })
 
-const comingSoon = computed(() => ['timeline', 'calendar', 'graph'].includes(view.value))
-const list = useDocumentList(params, () => !comingSoon.value)
+const listParams = computed<DocumentListParams>(() => (view.value === 'timeline' ? { ...params.value, sort: '-documentDate' } : params.value))
+const list = useDocumentList(listParams)
 const docs = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+const dateFields = computed(() =>
+  (fieldDefs.data.value ?? [])
+    .filter((field) => field.type === 'date')
+    .map((field) => ({ id: field.id, key: field.key, name: field.name })),
+)
+const day = computed(() => (dayParam.value && /^\d{4}-\d{2}-\d{2}$/.test(dayParam.value) ? dayParam.value : undefined))
+const shown = computed(() => (day.value ? docs.value.filter((doc) => documentOnDay(doc, day.value!, dateFields.value)) : docs.value))
 const total = computed(() => list.data.value?.pages[0]?.total ?? 0)
 const loading = computed(() => list.isPending.value)
 
-const order = computed(() => docs.value.map((d) => d.id))
+const order = computed(() => shown.value.map((d) => d.id))
 const selection = useSelection(order)
 
 const chain = computed(() => folderAncestors(folders.data.value ?? [], folderId.value))
@@ -112,7 +125,7 @@ watch(
 
 const activeFilters = computed(() => {
   const l = lookups.value
-  const out: { key: 'tag' | 'from' | 'kind'; label: string; color?: string; clear: () => void }[] = []
+  const out: { key: string; label: string; color?: string; clear: () => void }[] = []
   if (tagParam.value) {
     const tag = l.tags.byId.get(tagParam.value)
     out.push({ key: 'tag', label: tag?.name ?? '…', color: safeColor(tag?.color), clear: () => (tagParam.value = undefined) })
@@ -121,6 +134,7 @@ const activeFilters = computed(() => {
     out.push({ key: 'from', label: `${t('terms.from')}: ${l.correspondents.byId.get(fromParam.value)?.name ?? '…'}`, clear: () => (fromParam.value = undefined) })
   if (kindParam.value)
     out.push({ key: 'kind', label: `${t('terms.kind')}: ${l.documentTypes.byId.get(kindParam.value)?.name ?? '…'}`, clear: () => (kindParam.value = undefined) })
+  if (day.value) out.push({ key: 'day', label: t('browse.onDay', { date: formatDate(day.value, locale.value) }), clear: () => (dayParam.value = undefined) })
   return out
 })
 
@@ -142,6 +156,7 @@ function clearFilters() {
   tagParam.value = undefined
   fromParam.value = undefined
   kindParam.value = undefined
+  dayParam.value = undefined
 }
 
 function loadMore() {
@@ -155,7 +170,7 @@ const layoutOptions = computed(() => [
 
 // keyboard: select all / clear / delete
 onKeyStroke(['a', 'A'], (e) => {
-  if (!(e.ctrlKey || e.metaKey) || isTypingTarget(e.target) || comingSoon.value) return
+  if (!(e.ctrlKey || e.metaKey) || isTypingTarget(e.target)) return
   e.preventDefault()
   selection.selectAll()
 })
@@ -173,9 +188,30 @@ onKeyStroke(['Delete', 'Backspace'], (e) => {
 })
 
 const showEmpty = computed(
-  () => !loading.value && !docs.value.length && !(view.value === 'folders' && subfolders.value.length),
+  () => !loading.value && !shown.value.length && !(view.value === 'folders' && subfolders.value.length),
 )
-const fillHeight = computed(() => (view.value === 'list' || view.value === 'gallery') && !showEmpty.value)
+const fillHeight = computed(() => {
+  if (view.value === 'timeline' || view.value === 'calendar' || view.value === 'board' || view.value === 'graph') return true
+  return (view.value === 'list' || view.value === 'gallery') && !showEmpty.value
+})
+
+const graphRestrict = computed<string[] | null>(() => {
+  const narrowed =
+    activeFilters.value.some((filter) => filter.key !== 'day') ||
+    !!day.value ||
+    location.value === 'inbox' ||
+    (location.value === 'folder' && !folderId.value)
+  if (!narrowed && (location.value === 'all' || !!folderId.value)) return null
+  return shown.value.map((doc) => doc.id)
+})
+
+watch(
+  () => [view.value, list.hasNextPage.value, list.isFetchingNextPage.value, docs.value.length] as const,
+  ([current, hasNext, fetching, count]) => {
+    const eager = current === 'calendar' || current === 'board' || (current === 'graph' && graphRestrict.value !== null)
+    if (eager && hasNext && !fetching && count < 2000) void list.fetchNextPage()
+  },
+)
 </script>
 
 <template>
@@ -196,9 +232,9 @@ const fillHeight = computed(() => (view.value === 'list' || view.value === 'gall
               <FolderPlus /> <span class="max-sm:sr-only">{{ t('actions.newFolder') }}</span>
             </Button>
           </Tip>
-          <SortMenu v-if="view !== 'folders' || docs.length" v-model="sort" />
+          <SortMenu v-if="view === 'list' || view === 'gallery' || (view === 'folders' && docs.length)" v-model="sort" />
           <SegmentedControl v-if="view === 'folders'" v-model="layout" :options="layoutOptions" :label="t('browse.view')" icon-only size="sm" />
-          <ViewSwitcher v-model="view" :allow-folders="allowFolders" :show-coming-soon="!isMobile" />
+          <ViewSwitcher v-model="view" :allow-folders="allowFolders" />
         </div>
       </div>
       <div v-if="activeFilters.length" class="mt-3 flex flex-wrap items-center gap-1.5">
@@ -220,20 +256,11 @@ const fillHeight = computed(() => (view.value === 'list' || view.value === 'gall
       <Button variant="outline" @click="$router.push('/folders')">{{ t('browse.root') }}</Button>
     </EmptyState>
 
-    <EmptyState
-      v-else-if="comingSoon"
-      :icon="Sparkles"
-      :title="t('browse.comingSoonTitle', { view: t(`browse.view${view[0]!.toUpperCase()}${view.slice(1)}`) })"
-      :description="t('browse.comingSoonBody')"
-    >
-      <Button variant="outline" @click="view = allowFolders ? 'folders' : 'list'">{{ t(allowFolders ? 'browse.viewFolders' : 'browse.viewList') }}</Button>
-    </EmptyState>
-
     <template v-else>
       <FolderView
         v-if="view === 'folders'"
         :folders="subfolders"
-        :docs="docs"
+        :docs="shown"
         :selection="selection"
         :layout="layout"
         :parent-id="folderId ?? null"
@@ -250,6 +277,44 @@ const fillHeight = computed(() => (view.value === 'list' || view.value === 'gall
         </template>
       </FolderView>
 
+      <TimelineView
+        v-else-if="view === 'timeline'"
+        class="min-h-0 flex-1"
+        :docs="shown"
+        :selection="selection"
+        :loading="loading"
+        :has-more="list.hasNextPage.value"
+        :loading-more="list.isFetchingNextPage.value"
+        @load-more="loadMore"
+      />
+
+      <CalendarView
+        v-else-if="view === 'calendar'"
+        class="min-h-0 flex-1"
+        :docs="docs"
+        :loading="loading"
+        :loading-more="list.isFetchingNextPage.value"
+      />
+
+      <BoardView
+        v-else-if="view === 'board'"
+        class="min-h-0 flex-1"
+        :docs="shown"
+        :selection="selection"
+        :loading="loading"
+        :file-folder-id="location === 'folder' ? (folderId ?? null) : null"
+      />
+
+      <GraphView
+        v-else-if="view === 'graph'"
+        class="min-h-0 flex-1"
+        :docs="shown"
+        :selection="selection"
+        :folder-id="location === 'folder' ? folderId : undefined"
+        :restrict-ids="graphRestrict"
+        :loading-docs="loading"
+      />
+
       <EmptyState v-else-if="showEmpty" :icon="emptyState.icon" :title="emptyState.title" :description="emptyState.body">
         <Button v-if="activeFilters.length" variant="outline" @click="clearFilters">{{ t('browse.clearFilters') }}</Button>
         <Button v-else-if="location !== 'inbox'" @click="ui.openFilePicker()"><Upload /> {{ t('actions.upload') }}</Button>
@@ -259,7 +324,7 @@ const fillHeight = computed(() => (view.value === 'list' || view.value === 'gall
       <div v-else-if="view === 'list'" class="min-h-0 flex-1 border-t border-border">
         <DocumentTable
           v-model:sort="sort"
-          :docs="docs"
+          :docs="shown"
           :selection="selection"
           :loading="loading"
           :has-more="list.hasNextPage.value"
@@ -271,7 +336,7 @@ const fillHeight = computed(() => (view.value === 'list' || view.value === 'gall
 
       <div v-else-if="view === 'gallery'" class="min-h-0 flex-1">
         <DocumentGallery
-          :docs="docs"
+          :docs="shown"
           :selection="selection"
           :loading="loading"
           :has-more="list.hasNextPage.value"

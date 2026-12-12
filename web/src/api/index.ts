@@ -10,6 +10,7 @@ import type {
   DocumentListParams,
   DocumentPatch,
   DocumentType,
+  FieldDefinition,
   Folder,
   ID,
   Items,
@@ -114,4 +115,8 @@ export const system = {
   status: () => http.get<SystemStatus>('/system/status'),
   settings: () => http.get<Settings>('/settings'),
   updateSettings: (patch: Settings) => http.patch<Settings>('/settings', patch),
+}
+
+export const fields = {
+  list: () => http.get<Items<FieldDefinition>>('/fields'),
 }

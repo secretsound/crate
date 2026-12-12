@@ -28,4 +28,5 @@ export const qk = {
   destinationProviders: ['notification-destinations', 'providers'] as const,
   notifications: ['notifications'] as const,
   notificationPrefs: ['notification-preferences'] as const,
+  fields: ['fields'] as const,
 }

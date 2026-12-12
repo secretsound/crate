@@ -62,10 +62,10 @@ describe('ViewSwitcher', () => {
     return { w, view }
   }
 
-  it('offers folder, list and gallery views plus coming-soon views', () => {
+  it('offers folder, list, gallery, timeline, calendar, board and graph', () => {
     const { w } = mountSwitcher({})
     const radios = w.findAll('button[aria-label]')
-    expect(radios.length).toBe(6)
+    expect(radios.map((r) => r.attributes('aria-label'))).toEqual(['Folders', 'List', 'Gallery', 'Timeline', 'Calendar', 'Board', 'Graph'])
     expect(w.find('button[aria-pressed="true"]').attributes('aria-label')).toBe('List')
   })
 
