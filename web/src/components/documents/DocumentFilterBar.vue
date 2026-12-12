@@ -221,7 +221,7 @@ function toggleFacet(d: Dimension, value: string) {
               <Label for="filter-before">{{ t('filters.dateTo') }}</Label>
               <Input id="filter-before" type="date" :model-value="before ?? ''" :min="after" @update:model-value="setDate('before', String($event))" />
             </div>
-            <p class="text-xs text-muted-foreground">{{ t('filters.dateApprox') }}</p>
+            <p class="text-xs text-muted-foreground">{{ t('filters.dateHint') }}</p>
             <Button v-if="dateLabel" variant="ghost" size="sm" class="justify-self-start" @click="(after = undefined), (before = undefined)">
               {{ t('common.clear') }}
             </Button>

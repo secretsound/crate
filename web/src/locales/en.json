@@ -97,7 +97,7 @@
     "activeCount": "{count} active",
     "entity": "Entity",
     "entityCount": "{count} entities",
-    "dateApprox": "Date filters apply to loaded documents."
+    "dateHint": "Uses the document date, or the upload day when there is none."
   },
   "admin": {
     "usersTitle": "Users",

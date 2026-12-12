@@ -249,6 +249,14 @@ export function applyOrganizeFilters(docs: DocRecord[], q: URLSearchParams): Doc
     .map((v) => v.trim())
     .filter(Boolean)
   for (const id of entities) out = out.filter((d) => (s.peopleOf[d.id] ?? []).includes(id))
+  const from = q.get('dateFrom') || q.get('after')
+  const until = q.get('dateTo') || q.get('before')
+  if (from || until) {
+    out = out.filter((d) => {
+      const day = (d.documentDate ?? d.createdAt).slice(0, 10)
+      return (!from || day >= from) && (!until || day <= until)
+    })
+  }
   const to = q.get('toCorrespondentId') || q.get('to')
   if (to) out = out.filter((d) => s.toOf[d.id] === to)
   if (flag(q, 'needsReview')) out = out.filter((d) => needsReview(d, s))

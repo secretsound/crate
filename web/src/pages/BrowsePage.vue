@@ -4,7 +4,7 @@ import { onKeyStroke } from '@vueuse/core'
 import { computed, defineAsyncComponent, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import type { Document, DocumentListParams, DocumentSort, DocumentStatus } from '@/api'
+import type { DocumentListParams, DocumentSort, DocumentStatus } from '@/api'
 import Button from '@/components/ui/Button.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -109,6 +109,8 @@ const params = computed<DocumentListParams>(() => {
   if (fromParam.value) p.correspondentId = fromParam.value
   if (kindParam.value) p.documentTypeId = kindParam.value
   if (entityParam.value.length) p.entity = entityParam.value
+  if (after.value) p.dateFrom = after.value
+  if (before.value) p.dateTo = before.value
   if (toParam.value) p.toCorrespondentId = toParam.value
   if (reviewParam.value === 'true' || reviewParam.value === '1') p.needsReview = true
   if (duplicatesParam.value === 'true' || duplicatesParam.value === '1') p.duplicates = true
@@ -153,16 +155,7 @@ const day = computed(() => (dayParam.value && /^\d{4}-\d{2}-\d{2}$/.test(dayPara
 const isoDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
 const after = computed(() => isoDate(afterParam.value))
 const before = computed(() => isoDate(beforeParam.value))
-// The list API has no document-date range, so the range narrows loaded pages (fetched eagerly below).
-const inDateRange = (doc: Document) => {
-  const date = (doc.documentDate ?? doc.createdAt).slice(0, 10)
-  return (!after.value || date >= after.value) && (!before.value || date <= before.value)
-}
-const shown = computed(() => {
-  let out = day.value ? docs.value.filter((doc) => documentOnDay(doc, day.value!, dateFields.value)) : docs.value
-  if (after.value || before.value) out = out.filter(inDateRange)
-  return out
-})
+const shown = computed(() => (day.value ? docs.value.filter((doc) => documentOnDay(doc, day.value!, dateFields.value)) : docs.value))
 const total = computed(() => list.data.value?.pages[0]?.total ?? 0)
 const loading = computed(() => list.isPending.value)
 
@@ -318,8 +311,7 @@ watch(
     const eager =
       current === 'calendar' ||
       current === 'board' ||
-      (current === 'graph' && graphRestrict.value !== null) ||
-      !!(after.value || before.value)
+      (current === 'graph' && graphRestrict.value !== null)
     if (eager && hasNext && !fetching && count < 2000) void list.fetchNextPage()
   },
 )

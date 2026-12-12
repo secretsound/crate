@@ -155,6 +155,8 @@ type DocumentFilter struct {
 	CorrespondentID string
 	DocumentTypeID  string
 	Status          string
+	DateFrom        string // YYYY-MM-DD, inclusive; document date, else upload day (UTC)
+	DateTo          string // YYYY-MM-DD, inclusive
 	Sort            string // createdAt, -createdAt, title, -title, documentDate, -documentDate, [-]field.<key>
 	Cursor          string
 	Limit           int
@@ -245,6 +247,12 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 	}
 	if f.Status != "" {
 		w.add("d.status = ?", f.Status)
+	}
+	if f.DateFrom != "" {
+		w.add(s.docDateExpr()+" >= ?", f.DateFrom)
+	}
+	if f.DateTo != "" {
+		w.add(s.docDateExpr()+" <= ?", f.DateTo)
 	}
 	if err := s.applyOrgFilter(ctx, &w, f.Org); err != nil {
 		return nil, "", 0, err

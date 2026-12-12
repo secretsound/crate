@@ -126,6 +126,20 @@ func organizeAPI(t *testing.T, e *testEnv) {
 	e.do("DELETE", "/people/"+car.ID, nil, 204, nil)
 	e.do("DELETE", "/entities/"+car.ID, nil, 404, nil)
 
+	// Date range: document date, else upload day.
+	soonDate := "2025-03-01"
+	if err := e.store.UpdateDocument(ctx, soon.ID, store.DocumentPatch{DocumentDate: store.Optional[string]{Set: true, Value: &soonDate}}); err != nil {
+		t.Fatal(err)
+	}
+	e.do("GET", "/documents?dateFrom=2025-02-01&dateTo=2025-03-01", nil, 200, &listed)
+	if listed.Total != 1 || listed.Items[0].ID != soon.ID {
+		t.Fatalf("date range = %v", titles(listed.Items))
+	}
+	e.do("GET", "/documents?dateFrom="+time.Now().UTC().Format("2006-01-02"), nil, 200, &listed)
+	if listed.Total != 1 || listed.Items[0].ID != later.ID {
+		t.Fatalf("from today = %v", titles(listed.Items))
+	}
+	e.do("GET", "/documents?dateTo=2025-13-01", nil, 400, nil)
 
 	var rel struct {
 		ID   string `json:"id"`

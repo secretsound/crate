@@ -128,6 +128,15 @@ func listQuery(q url.Values, keys ...string) []string {
 	return out
 }
 
+// queryDate reads an optional YYYY-MM-DD parameter.
+func queryDate(q url.Values, keys ...string) (string, error) {
+	v := firstQuery(q, keys...)
+	if v != "" && !validDate(v) {
+		return "", badRequest("%s must be YYYY-MM-DD", keys[0])
+	}
+	return v, nil
+}
+
 // documentFilterFromQuery reads document list filters, including custom
 // fields. Field conditions are repeated `field=key:op:value` parameters
 // (op:value may also be supplied as `field.<key>=op:value`). Relative dates
@@ -162,6 +171,12 @@ func documentFilterFromQuery(q url.Values) (store.DocumentFilter, error) {
 		f.Org.ReviewQueue = true
 	}
 	f.Org.EntityIDs = listQuery(q, "entity", "entityId", "person", "personId")
+	if f.DateFrom, err = queryDate(q, "dateFrom", "after"); err != nil {
+		return f, err
+	}
+	if f.DateTo, err = queryDate(q, "dateTo", "before"); err != nil {
+		return f, err
+	}
 	f.Org.ToCorrespondentID = firstQuery(q, "toCorrespondentId", "to")
 	if set, v := queryFlag(q, "missingFields"); set && v {
 		f.Org.MissingFields = true

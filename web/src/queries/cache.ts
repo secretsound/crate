@@ -16,6 +16,10 @@ export function matchesListParams(doc: Document, p: DocumentListParams): boolean
   if (p.status && doc.status !== p.status) return false
   if (p.needsReview && !doc.needsReview) return false
   if (p.entity?.length && !hasAllEntities(doc, p.entity)) return false
+  if (p.dateFrom || p.dateTo) {
+    const day = (doc.documentDate ?? doc.createdAt).slice(0, 10)
+    if ((p.dateFrom && day < p.dateFrom) || (p.dateTo && day > p.dateTo)) return false
+  }
   if (p.toCorrespondentId && doc.toCorrespondentId !== p.toCorrespondentId) return false
   if (p.duplicates && !doc.possibleDuplicateOf) return false
   if (p.hideSuperseded && doc.supersededBy) return false

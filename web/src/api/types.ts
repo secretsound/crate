@@ -130,6 +130,9 @@ export interface DocumentListParams {
   needsReview?: boolean
   /** Documents about every listed entity (repeated `entity=`). */
   entity?: ID[]
+  /** Inclusive YYYY-MM-DD bounds on the document date, else the upload day. */
+  dateFrom?: string
+  dateTo?: string
   toCorrespondentId?: ID
   missingFields?: boolean
   hideSuperseded?: boolean

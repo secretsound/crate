@@ -44,6 +44,15 @@ func renderSnippet(s string) string {
 	return strings.NewReplacer(markStart, "<mark>", markEnd, "</mark>").Replace(s)
 }
 
+// docDateExpr is a document's YYYY-MM-DD date: the document date, else the
+// UTC upload day.
+func (s *Store) docDateExpr() string {
+	if s.Dialect == Postgres {
+		return "COALESCE(d.document_date, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))"
+	}
+	return "COALESCE(d.document_date, substr(d.created_at, 1, 10))"
+}
+
 // filters builds the non-text conditions shared by both dialects.
 func (s *Store) searchFilters(p SearchParams) *where {
 	w := &where{}
@@ -77,10 +86,7 @@ func (s *Store) searchFilters(p SearchParams) *where {
 		w.add(`d.folder_id IN (SELECT c.id FROM folders c JOIN folders f ON c.id_path LIKE f.id_path || '%'
 			WHERE lower(f.name) = lower(?) OR lower(f.path) = lower(?))`, q.Folder, path)
 	}
-	dateExpr := "COALESCE(d.document_date, substr(d.created_at, 1, 10))"
-	if s.Dialect == Postgres {
-		dateExpr = "COALESCE(d.document_date, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))"
-	}
+	dateExpr := s.docDateExpr()
 	if q.After != "" {
 		w.add(dateExpr+" >= ?", q.After)
 	}

@@ -355,3 +355,53 @@ func TestEntitiesTypesAndMultiSelect(t *testing.T) {
 		}
 	})
 }
+
+func TestListDocumentsDateRange(t *testing.T) {
+	forEachStore(t, func(t *testing.T, s *Store) {
+		ctx := context.Background()
+		dated := func(title, date string, created time.Time) {
+			t.Helper()
+			d := mustDoc(t, s, title, func(d *Document) {
+				if date != "" {
+					d.DocumentDate = &date
+				}
+			})
+			if _, err := s.r.exec(ctx, `UPDATE documents SET created_at = ? WHERE id = ?`, s.ts(created), d.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dated("Jan bill", "2025-01-15", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC))
+		dated("Mar bill", "2025-03-31", time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC))
+		dated("Undated", "", time.Date(2025, 2, 10, 23, 30, 0, 0, time.UTC))
+		titles := func(from, to string) []string {
+			t.Helper()
+			docs, _, total, err := s.ListDocuments(ctx, DocumentFilter{DateFrom: from, DateTo: to, Sort: "title"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := []string{}
+			for _, d := range docs {
+				out = append(out, d.Title)
+			}
+			if total != len(out) {
+				t.Fatalf("total %d != %d", total, len(out))
+			}
+			return out
+		}
+		check := func(got []string, want ...string) {
+			t.Helper()
+			if len(got) != len(want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+			for i := range want {
+				if got[i] != want[i] {
+					t.Fatalf("got %v, want %v", got, want)
+				}
+			}
+		}
+		check(titles("2025-01-15", "2025-03-31"), "Jan bill", "Mar bill", "Undated")
+		check(titles("2025-02-01", ""), "Mar bill", "Undated")
+		check(titles("", "2025-02-10"), "Jan bill", "Undated")
+		check(titles("2025-02-11", "2025-03-30"))
+	})
+}
