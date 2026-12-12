@@ -27,5 +27,13 @@ export function connectEvents(handlers: EventHandlers): () => void {
   source.onopen = () => handlers.open?.()
   source.onerror = () => handlers.error?.()
 
-  return () => source.close()
+  // Release the long-lived connection before unload so reloads don't pile up
+  // open streams against the browser's per-host connection limit.
+  const onPageHide = () => source.close()
+  window.addEventListener('pagehide', onPageHide)
+
+  return () => {
+    window.removeEventListener('pagehide', onPageHide)
+    source.close()
+  }
 }
