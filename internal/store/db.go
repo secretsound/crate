@@ -41,6 +41,8 @@ var (
 	ErrInvalidRef   = errors.New("invalid reference")
 	ErrCycle        = errors.New("folder cannot be moved into itself or a descendant")
 	ErrInvalidInput = errors.New("invalid input")
+	// ErrBusy means a worker is already processing the document.
+	ErrBusy = errors.New("busy")
 )
 
 //go:embed migrations

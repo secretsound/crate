@@ -108,7 +108,7 @@ func taxVis(ctx context.Context, kind int, alias string) access.Cond {
 	case taxKind:
 		used = `EXISTS (SELECT 1 FROM documents d WHERE d.document_type_id = ` + alias + `.id AND d.deleted_at IS NULL AND ` + dv.SQL + `)`
 	case taxPerson:
-		used = `EXISTS (SELECT 1 FROM document_people udp JOIN documents d ON d.id = udp.document_id WHERE udp.person_id = ` + alias + `.id AND d.deleted_at IS NULL AND ` + dv.SQL + `)`
+		used = `EXISTS (SELECT 1 FROM documents d WHERE d.deleted_at IS NULL AND ` + dv.SQL + ` AND (d.to_entity_id = ` + alias + `.id OR EXISTS (SELECT 1 FROM document_people udp WHERE udp.document_id = d.id AND udp.person_id = ` + alias + `.id)))`
 	case taxField:
 		used = `EXISTS (SELECT 1 FROM document_field_values ufv JOIN documents d ON d.id = ufv.document_id WHERE ufv.field_id = ` + alias + `.id AND d.deleted_at IS NULL AND ` + dv.SQL + `)`
 	}

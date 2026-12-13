@@ -178,6 +178,36 @@ func organizeAPI(t *testing.T, e *testEnv) {
 	e.do("DELETE", "/people/"+car.ID, nil, 204, nil)
 	e.do("DELETE", "/entities/"+car.ID, nil, 404, nil)
 
+	e.do("PATCH", "/documents/"+doc.ID, map[string]any{"entityIds": []string{}}, 200, &got)
+	e.do("PATCH", "/documents/"+doc.ID, map[string]any{"toEntityId": person.ID}, 200, &got)
+	if got.ToEntityID == nil || *got.ToEntityID != person.ID {
+		t.Fatalf("to = %v, want %s", got.ToEntityID, person.ID)
+	}
+	linked := false
+	for _, id := range got.EntityIDs {
+		if id == person.ID {
+			linked = true
+		}
+	}
+	if !linked {
+		t.Fatalf("addressee not on the document: %v", got.EntityIDs)
+	}
+	e.do("GET", "/documents?to="+person.ID+"&limit=100", nil, 200, &listed)
+	seen := false
+	for _, d := range listed.Items {
+		if d.ID == doc.ID {
+			seen = true
+		}
+	}
+	if !seen {
+		t.Fatalf("to filter missed %s", doc.ID)
+	}
+	e.do("PATCH", "/documents/"+doc.ID, map[string]any{"toEntityId": nil}, 200, &got)
+	if got.ToEntityID != nil {
+		t.Fatalf("cleared to = %v", got.ToEntityID)
+	}
+	e.do("PATCH", "/documents/"+doc.ID, map[string]any{"toEntityId": "nope"}, 400, nil)
+
 	// Date range: document date, else upload day.
 	soonDate := "2025-03-01"
 	if err := e.store.UpdateDocument(ctx, soon.ID, store.DocumentPatch{DocumentDate: store.Optional[string]{Set: true, Value: &soonDate}}); err != nil {

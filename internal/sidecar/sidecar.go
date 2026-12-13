@@ -186,7 +186,11 @@ func Build(d *store.Document, fields map[string]any, l *Lookups) Sidecar {
 	if d.CorrespondentID != nil {
 		sc.From = l.Correspondents[*d.CorrespondentID]
 	}
-	if d.ToCorrespondentID != nil {
+	if d.ToEntityID != nil {
+		if p := l.People[*d.ToEntityID]; p != nil {
+			sc.To = p.Name
+		}
+	} else if d.ToCorrespondentID != nil {
 		sc.To = l.Correspondents[*d.ToCorrespondentID]
 	}
 	if d.DocumentTypeID != nil {

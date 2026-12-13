@@ -3,6 +3,8 @@ package ai
 import (
 	"math"
 	"testing"
+
+	"github.com/crate-docs/crate/internal/store"
 )
 
 func TestMergeHybrid(t *testing.T) {
@@ -51,4 +53,21 @@ func TestCosineAndEncode(t *testing.T) {
 
 func containsNum(s string) bool {
 	return len(s) > 2 && s[0] == '[' && s[len(s)-1] == ']'
+}
+
+func TestMergeHitsKeepsVectorScore(t *testing.T) {
+	page := 2
+	keyword := []store.SearchHit{{Document: &store.Document{ID: "a"}, Snippet: "kw"}}
+	vector := []store.SearchHit{{
+		Document: &store.Document{ID: "a"}, Snippet: "vec", Excerpt: "the scored passage",
+		Score: 0.8, Page: &page,
+	}}
+	hits := mergeHits([]string{"a"}, keyword, vector)
+	if len(hits) != 1 {
+		t.Fatalf("hits %d", len(hits))
+	}
+	h := hits[0]
+	if h.Snippet != "kw" || h.Excerpt != "the scored passage" || h.Score != 0.8 || h.Page == nil || *h.Page != 2 {
+		t.Fatalf("%+v", h)
+	}
 }

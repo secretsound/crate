@@ -228,7 +228,7 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 			patch.ASN.Value = &v
 		}
 	}
-	if patch.Org.ToCorrespondentID, err = p.optID("toCorrespondentId"); err != nil {
+	if patch.Org.ToEntityID, err = p.optID("toEntityId"); err != nil {
 		return err
 	}
 	if patch.Org.NeedsReview, err = p.optBool("needsReview"); err != nil {
@@ -534,13 +534,16 @@ func (s *Server) reprocessDocument(w http.ResponseWriter, r *http.Request) error
 	if err := s.canEditDoc(r, d.ID); err != nil {
 		return err
 	}
-	if err := s.store.SetDocumentStatus(r.Context(), d.ID, store.StatusPending, nil); err != nil {
+	if err := pipeline.Kick(r.Context(), s.store, s.queue, d.ID); err != nil {
+		if errors.Is(err, store.ErrBusy) {
+			return &apiError{http.StatusConflict, "busy", "this document is already being processed"}
+		}
 		return err
 	}
-	if _, err := s.queue.Enqueue(r.Context(), pipeline.JobType, &d.ID, pipeline.Payload{DocumentID: d.ID}); err != nil {
+	d, err = s.store.GetDocument(r.Context(), d.ID)
+	if err != nil {
 		return err
 	}
-	d.Status, d.Error = store.StatusPending, nil
 	s.broker.Document("updated", d.ID)
 	writeJSON(w, http.StatusAccepted, d)
 	return nil

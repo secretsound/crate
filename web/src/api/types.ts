@@ -95,6 +95,9 @@ export interface Document {
   hasArchive: boolean
   notes: string
   needsReview?: boolean
+  /** Who the document is addressed to. */
+  toEntityId?: ID | null
+  /** @deprecated Addressee used to be a sender. */
   toCorrespondentId?: ID | null
   /** Entities (people, pets, vehicles, ...) the document is about. */
   entityIds?: ID[]
@@ -160,7 +163,7 @@ export interface DocumentListParams {
   /** Inclusive YYYY-MM-DD bounds on the document date, else the upload day. */
   dateFrom?: string
   dateTo?: string
-  toCorrespondentId?: ID
+  toEntityId?: ID
   missingFields?: boolean
   hideSuperseded?: boolean
   duplicates?: boolean
@@ -189,7 +192,7 @@ export interface DocumentPatch {
   documentDate?: string | null
   asn?: number | null
   notes?: string | null
-  toCorrespondentId?: ID | null
+  toEntityId?: ID | null
   needsReview?: boolean
   /** Replaces the document's entity set. */
   entityIds?: ID[]
@@ -272,6 +275,12 @@ export interface SearchParams {
 export interface SearchHit {
   document: Document
   snippet: string
+  /** Cosine similarity of the best passage. Present on semantic and hybrid hits. */
+  score?: number
+  /** 1-based page of that passage. */
+  page?: number
+  /** Raw passage the score refers to. */
+  excerpt?: string
 }
 
 export interface SearchResult {

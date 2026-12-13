@@ -13,16 +13,16 @@ import (
 
 // OrgFilter holds document list filters for organization features.
 type OrgFilter struct {
-	NeedsReview       *bool
-	ReviewQueue       bool     // needs review OR in the inbox (no folder, no tags)
-	EntityIDs         []string // documents about every listed entity
-	ToCorrespondentID string
-	MissingFields     bool // required fields of the Kind are empty
-	HideSuperseded    bool
-	Duplicates        bool // flagged as possible duplicate
-	Fields            []FieldFilter
-	Location          string // physical location, exact (case-insensitive)
-	PaperStatus       string // effective paper status: shred_ok, keep_original, unknown
+	NeedsReview    *bool
+	ReviewQueue    bool     // needs review OR in the inbox (no folder, no tags)
+	EntityIDs      []string // documents about every listed entity
+	ToEntityID     string   // who the document is addressed to
+	MissingFields  bool     // required fields of the Kind are empty
+	HideSuperseded bool
+	Duplicates     bool // flagged as possible duplicate
+	Fields         []FieldFilter
+	Location       string // physical location, exact (case-insensitive)
+	PaperStatus    string // effective paper status: shred_ok, keep_original, unknown
 }
 
 func (s *Store) applyOrgFilter(ctx context.Context, w *where, f OrgFilter) error {
@@ -39,8 +39,8 @@ func (s *Store) applyOrgFilter(ctx context.Context, w *where, f OrgFilter) error
 	for _, id := range f.EntityIDs {
 		w.add("EXISTS (SELECT 1 FROM document_people dp WHERE dp.document_id = d.id AND dp.person_id = ?)", id)
 	}
-	if f.ToCorrespondentID != "" {
-		w.add("d.to_correspondent_id = ?", f.ToCorrespondentID)
+	if f.ToEntityID != "" {
+		w.add("d.to_entity_id = ?", f.ToEntityID)
 	}
 	if f.MissingFields {
 		w.add(missingFieldsCond)
@@ -78,19 +78,19 @@ const missingFieldsCond = `EXISTS (SELECT 1 FROM kind_fields kf WHERE kf.documen
 
 // OrgPatch carries organization fields of a document PATCH.
 type OrgPatch struct {
-	ToCorrespondentID Optional[string]
-	PersonIDs         Optional[[]string]
-	NeedsReview       Optional[bool]
-	Fields            map[string]json.RawMessage // field ID or key -> value (null clears)
-	Location          Optional[string]
-	PaperStatus       Optional[string]
-	SourceURL         Optional[string]
+	ToEntityID  Optional[string]
+	PersonIDs   Optional[[]string]
+	NeedsReview Optional[bool]
+	Fields      map[string]json.RawMessage // field ID or key -> value (null clears)
+	Location    Optional[string]
+	PaperStatus Optional[string]
+	SourceURL   Optional[string]
 }
 
 func applyOrgPatch(ctx context.Context, r runner, id string, p OrgPatch) error {
 	sets, args := []string{}, []any{}
-	if p.ToCorrespondentID.Set {
-		sets, args = append(sets, "to_correspondent_id = ?"), append(args, p.ToCorrespondentID.Value)
+	if p.ToEntityID.Set {
+		sets, args = append(sets, "to_entity_id = ?"), append(args, p.ToEntityID.Value)
 	}
 	if p.NeedsReview.Set {
 		v := p.NeedsReview.Value != nil && *p.NeedsReview.Value
@@ -113,6 +113,13 @@ func applyOrgPatch(ctx context.Context, r runner, id string, p OrgPatch) error {
 		}
 		if err := setDocumentPeople(ctx, r, id, ids); err != nil {
 			return err
+		}
+	}
+	// The addressee is one of the document's entities, so search and the
+	// entity chips see them too.
+	if p.ToEntityID.Set && p.ToEntityID.Value != nil && *p.ToEntityID.Value != "" {
+		if _, err := r.exec(ctx, `INSERT INTO document_people (document_id, person_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, id, *p.ToEntityID.Value); err != nil {
+			return mapErr(err)
 		}
 	}
 	if len(p.Fields) > 0 {
@@ -338,7 +345,7 @@ type PersonPatch struct {
 }
 
 const personSelect = `SELECT p.id, p.name, p.type, p.color, p.relationship, p.created_at, p.space_id,
-	(SELECT COUNT(*) FROM document_people dp JOIN documents d ON d.id = dp.document_id WHERE dp.person_id = p.id AND d.deleted_at IS NULL{DV})
+	(SELECT COUNT(*) FROM documents d WHERE d.deleted_at IS NULL{DV} AND (d.to_entity_id = p.id OR EXISTS (SELECT 1 FROM document_people dp WHERE dp.document_id = d.id AND dp.person_id = p.id)))
 	FROM people p`
 
 func scanPerson(row scanner) (*Person, error) {

@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -94,7 +96,7 @@ func (d Deps) verify(ctx context.Context, token string, _ *http.Request) (*mcpau
 }
 
 func addTools(server *mcpsdk.Server, d Deps) {
-	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "search_documents", Description: "Search the archive. mode is keyword, semantic, or hybrid. Name filters go in the query: entity:Nova, tag:tax, from:acme, type:receipt, folder:Taxes."}, d.searchDocuments)
+	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "search_documents", Description: "Search the archive. mode is keyword, semantic, or hybrid. Semantic hits, and hybrid hits that matched an embedding, include score (cosine similarity of the best passage, where 1 is the same meaning) and page (the 1-based page of that passage). Keyword hits have no score. Passages under about 0.2 are weak, the same cutoff Ask uses; set minScore to drop embedding hits below a floor. Keyword hits are kept, because they have no score. Each hit includes the matching passage, document date, folder path, correspondent, kind, tags, entities, and custom fields keyed by field key. Use the custom fields for amounts and dates. A cited passage can quote a label next to the wrong amount when the page was read column by column. Name filters go in the query: entity:Nova, tag:tax, from:acme, type:receipt, folder:Taxes."}, d.searchDocuments)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "get_document", Description: "Return one document's metadata and custom fields."}, d.getDocument)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "get_document_text", Description: "Return the extracted text of a document."}, d.getDocumentText)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "update_metadata", Description: "Update a document's metadata. Folder, correspondent, kind, tag and entity values accept an id or a case-insensitive name. Requires a write token."}, d.updateMetadata)
@@ -124,16 +126,26 @@ func (a actor) write() error {
 }
 
 type searchIn struct {
-	Query string `json:"query"`
-	Limit int    `json:"limit,omitempty"`
-	Mode  string `json:"mode,omitempty"`
+	Query    string   `json:"query" jsonschema:"search text. Name filters go in the query, such as entity:Nova, tag:tax, from:acme, type:receipt, folder:Taxes"`
+	Limit    int      `json:"limit,omitempty" jsonschema:"maximum hits to return, from 1 to 50. Default 20"`
+	Mode     string   `json:"mode,omitempty" jsonschema:"keyword, semantic, or hybrid. Default keyword"`
+	MinScore *float64 `json:"minScore,omitempty" jsonschema:"drop semantic and hybrid embedding hits whose cosine score is below this value, from 0 to 1. Keyword hits are kept"`
 }
 
 type searchItem struct {
-	ID       string  `json:"id"`
-	Title    string  `json:"title"`
-	Snippet  string  `json:"snippet"`
-	FolderID *string `json:"folderId"`
+	ID            string         `json:"id"`
+	Title         string         `json:"title"`
+	Snippet       string         `json:"snippet" jsonschema:"the passage that matched"`
+	Page          *int           `json:"page,omitempty" jsonschema:"1-based page of that passage. Set for embedding hits"`
+	Score         *float64       `json:"score,omitempty" jsonschema:"cosine similarity of that passage, from 0 to 1. Absent for keyword hits"`
+	DocumentDate  *string        `json:"documentDate,omitempty"`
+	FolderID      *string        `json:"folderId,omitempty"`
+	Folder        string         `json:"folder,omitempty" jsonschema:"folder path"`
+	Correspondent string         `json:"correspondent,omitempty"`
+	DocumentType  string         `json:"documentType,omitempty" jsonschema:"kind name"`
+	Tags          []string       `json:"tags,omitempty"`
+	Entities      []string       `json:"entities,omitempty"`
+	Fields        map[string]any `json:"fields,omitempty" jsonschema:"custom field values keyed by field key, such as due_date"`
 }
 
 type searchOut struct {
@@ -156,6 +168,9 @@ func (d Deps) searchDocuments(ctx context.Context, req *mcpsdk.CallToolRequest, 
 	if mode == "" {
 		mode = "keyword"
 	}
+	if in.MinScore != nil && (*in.MinScore < 0 || *in.MinScore > 1) {
+		return nil, searchOut{}, errors.New("minScore must be between 0 and 1")
+	}
 	var (
 		hits  []store.SearchHit
 		total int
@@ -171,17 +186,143 @@ func (d Deps) searchDocuments(ctx context.Context, req *mcpsdk.CallToolRequest, 
 	if err != nil {
 		return nil, searchOut{}, err
 	}
-	items := make([]searchItem, 0, len(hits))
-	for _, h := range hits {
-		if h.Document == nil {
-			continue
-		}
-		items = append(items, searchItem{
-			ID: h.Document.ID, Title: h.Document.Title, FolderID: h.Document.FolderID,
-			Snippet: stripMark(h.Snippet),
-		})
+	if in.MinScore != nil && mode != "keyword" {
+		hits = dropBelow(hits, *in.MinScore)
+		total = len(hits)
+	}
+	items, err := d.presentSearch(ctx, hits)
+	if err != nil {
+		return nil, searchOut{}, err
 	}
 	return nil, searchOut{Items: items, Total: total, Mode: mode}, nil
+}
+
+// dropBelow removes embedding hits under floor. Hits with no score, which is
+// every keyword hit, stay.
+func dropBelow(hits []store.SearchHit, floor float64) []store.SearchHit {
+	out := make([]store.SearchHit, 0, len(hits))
+	for _, h := range hits {
+		if h.Score > 0 && h.Score < floor {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+type searchLabels struct {
+	folder map[string]string
+	corr   map[string]string
+	kind   map[string]string
+	tag    map[string]string
+	person map[string]string
+}
+
+func (d Deps) presentSearch(ctx context.Context, hits []store.SearchHit) ([]searchItem, error) {
+	items := make([]searchItem, 0, len(hits))
+	if len(hits) == 0 || d.Store == nil {
+		return items, nil
+	}
+	labels, err := d.searchLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range hits {
+		doc := h.Document
+		if doc == nil {
+			continue
+		}
+		item := searchItem{
+			ID: doc.ID, Title: doc.Title, Snippet: passage(h),
+			Page: h.Page, DocumentDate: doc.DocumentDate, FolderID: doc.FolderID,
+		}
+		if h.Score > 0 {
+			score := math.Round(h.Score*10000) / 10000
+			item.Score = &score
+		}
+		if doc.FolderID != nil {
+			item.Folder = labels.folder[*doc.FolderID]
+		}
+		if doc.CorrespondentID != nil {
+			item.Correspondent = labels.corr[*doc.CorrespondentID]
+		}
+		if doc.DocumentTypeID != nil {
+			item.DocumentType = labels.kind[*doc.DocumentTypeID]
+		}
+		for _, id := range doc.TagIDs {
+			if name := labels.tag[id]; name != "" {
+				item.Tags = append(item.Tags, name)
+			}
+		}
+		for _, id := range doc.EntityIDs {
+			if name := labels.person[id]; name != "" {
+				item.Entities = append(item.Entities, name)
+			}
+		}
+		fields, err := d.Store.GetDocumentFieldValues(ctx, doc.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(fields) > 0 {
+			item.Fields = fields
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func passage(h store.SearchHit) string {
+	if strings.TrimSpace(h.Excerpt) != "" {
+		return strings.TrimSpace(h.Excerpt)
+	}
+	return html.UnescapeString(stripMark(h.Snippet))
+}
+
+func (d Deps) searchLabels(ctx context.Context) (searchLabels, error) {
+	labels := searchLabels{
+		folder: map[string]string{}, corr: map[string]string{}, kind: map[string]string{},
+		tag: map[string]string{}, person: map[string]string{},
+	}
+	folders, err := d.Store.ListFolders(ctx)
+	if err != nil {
+		return labels, err
+	}
+	for _, f := range folders {
+		if f.Path != "" {
+			labels.folder[f.ID] = f.Path
+		} else {
+			labels.folder[f.ID] = f.Name
+		}
+	}
+	corrs, err := d.Store.ListEntities(ctx, store.Correspondents)
+	if err != nil {
+		return labels, err
+	}
+	for _, e := range corrs {
+		labels.corr[e.ID] = e.Name
+	}
+	kinds, err := d.Store.ListEntities(ctx, store.DocumentTypes)
+	if err != nil {
+		return labels, err
+	}
+	for _, e := range kinds {
+		labels.kind[e.ID] = e.Name
+	}
+	tags, err := d.Store.ListTags(ctx)
+	if err != nil {
+		return labels, err
+	}
+	for _, t := range tags {
+		labels.tag[t.ID] = t.Name
+	}
+	people, err := d.Store.ListPeople(ctx)
+	if err != nil {
+		return labels, err
+	}
+	for _, p := range people {
+		labels.person[p.ID] = p.Name
+	}
+	return labels, nil
 }
 
 func stripMark(s string) string {

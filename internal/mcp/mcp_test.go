@@ -184,3 +184,112 @@ func TestMCPUploadMetadata(t *testing.T) {
 		t.Fatalf("metadata %+v", docs[0])
 	}
 }
+
+func TestDropBelowKeepsKeywordHits(t *testing.T) {
+	page := 1
+	hits := []store.SearchHit{
+		{Document: &store.Document{ID: "weak"}, Score: 0.11, Page: &page},
+		{Document: &store.Document{ID: "strong"}, Score: 0.74, Page: &page},
+		{Document: &store.Document{ID: "keyword"}, Snippet: "exact"},
+	}
+	got := dropBelow(hits, 0.2)
+	if len(got) != 2 || got[0].Document.ID != "strong" || got[1].Document.ID != "keyword" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMCPSearchDocuments(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, "sqlite://"+filepath.Join(t.TempDir(), "crate.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	user := &store.User{Username: "ada", DisplayName: "Ada", Role: store.RoleAdmin}
+	if err := st.CreateUser(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := st.CreateFolder(ctx, "Taxes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := st.CreateTag(ctx, "Tax", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, err := st.CreatePerson(ctx, &store.Person{Name: "Nova"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	corr, err := st.CreateEntity(ctx, store.Correspondents, "ACME")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, err := st.CreateEntity(ctx, store.DocumentTypes, "Receipt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFieldDefinition(ctx, &store.FieldDefinition{Name: "Due date", Key: "due_date", Type: store.FieldDate}); err != nil {
+		t.Fatal(err)
+	}
+	date := "2026-02-02"
+	doc := &store.Document{
+		Title: "Electric bill", OriginalFilename: "bill.pdf", MimeType: "application/pdf",
+		Checksum: "bill", Status: store.StatusReady, OriginalKey: "bill",
+		FolderID: &folder.ID, CorrespondentID: &corr.ID, DocumentTypeID: &kind.ID,
+		DocumentDate: &date, OwnerID: &user.ID,
+	}
+	if err := st.CreateDocument(ctx, doc); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{person.ID}
+	tags := []string{tag.ID}
+	due, _ := json.Marshal("2029-12-11")
+	if err := st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{
+		TagIDs: store.Optional[[]string]{Set: true, Value: &tags},
+		Org: store.OrgPatch{
+			PersonIDs: store.Optional[[]string]{Set: true, Value: &ids},
+			Fields:    map[string]json.RawMessage{"due_date": due},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveProcessingResult(ctx, doc.ID, store.ProcessingResult{Content: "electric bill number 4711"}); err != nil {
+		t.Fatal(err)
+	}
+	tok, _, hash := auth.NewAPIToken()
+	if err := st.CreateAPIToken(ctx, &store.APIToken{UserID: user.ID, Name: "read", Prefix: tok[:12], Scope: "read"}, hash); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(Deps{Store: st}))
+	defer srv.Close()
+	body, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "search_documents", "arguments": map[string]any{"query": "4711"}},
+	})
+	req, _ := http.NewRequest(http.MethodPost, srv.URL, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	text := string(raw)
+	if resp.StatusCode != http.StatusOK || strings.Contains(text, `"isError":true`) {
+		t.Fatalf("search: %d %s", resp.StatusCode, text)
+	}
+	for _, want := range []string{"Electric bill", "4711", "ACME", "Receipt", "Nova", "Tax", "2026-02-02", "due_date", "2029-12-11"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %s", want, text)
+		}
+	}
+	if strings.Contains(text, `"score"`) {
+		t.Fatalf("keyword hit should not include a score: %s", text)
+	}
+}
