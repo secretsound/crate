@@ -22,12 +22,52 @@ func toAdminUser(u store.User) adminUser { return adminUser{User: u, Disabled: u
 
 var errLastAdmin = &apiError{http.StatusConflict, "last_admin", "at least one enabled admin is required"}
 
+// profilePatch validates the name, email and username fields a person or an
+// admin can change. Nil pointers are left unset.
+func profilePatch(displayName, email, username *string) (store.UserPatch, error) {
+	var p store.UserPatch
+	if displayName != nil {
+		v := strings.TrimSpace(*displayName)
+		if v == "" || len(v) > 128 {
+			return p, badRequest("display name must be 1-128 characters")
+		}
+		p.DisplayName = &v
+	}
+	if email != nil {
+		v := strings.TrimSpace(*email)
+		if len(v) > 254 || (v != "" && !strings.Contains(v, "@")) {
+			return p, badRequest("email address is invalid")
+		}
+		p.Email = &v
+	}
+	if username != nil {
+		v := strings.TrimSpace(*username)
+		if !usernameRe.MatchString(v) {
+			return p, badRequest("username must be 1-64 characters: letters, digits, '.', '_', '@' or '-'")
+		}
+		p.Username = &v
+	}
+	return p, nil
+}
+
+func profileConflict(err error) error {
+	switch {
+	case strings.Contains(err.Error(), "username"):
+		return &apiError{http.StatusConflict, "username_taken", "that username is already in use"}
+	case strings.Contains(err.Error(), "email"):
+		return &apiError{http.StatusConflict, "email_taken", "that email address is already in use"}
+	default:
+		return errLastAdmin
+	}
+}
+
 // patchUser updates a user's display name, email, role or disabled flag.
 func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) error {
 	id := chi.URLParam(r, "id")
 	var body struct {
 		DisplayName *string `json:"displayName"`
 		Email       *string `json:"email"`
+		Username    *string `json:"username"`
 		Role        *string `json:"role"`
 		FamilyRole  *string `json:"familyRole"`
 		Disabled    *bool   `json:"disabled"`
@@ -35,20 +75,9 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(r, &body); err != nil {
 		return err
 	}
-	var p store.UserPatch
-	if body.DisplayName != nil {
-		v := strings.TrimSpace(*body.DisplayName)
-		if v == "" || len(v) > 128 {
-			return badRequest("display name must be 1-128 characters")
-		}
-		p.DisplayName = &v
-	}
-	if body.Email != nil {
-		v := strings.TrimSpace(*body.Email)
-		if len(v) > 254 || (v != "" && !strings.Contains(v, "@")) {
-			return badRequest("email address is invalid")
-		}
-		p.Email = &v
+	p, err := profilePatch(body.DisplayName, body.Email, body.Username)
+	if err != nil {
+		return err
 	}
 	if body.Role != nil {
 		role := store.Role(*body.Role)
@@ -75,7 +104,7 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) error {
 		return notFound("user")
 	}
 	if errors.Is(err, store.ErrConflict) {
-		return errLastAdmin
+		return profileConflict(err)
 	}
 	if err != nil {
 		return err

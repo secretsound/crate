@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as api from '@/api'
 import Button from '@/components/ui/Button.vue'
+import Checkbox from '@/components/ui/Checkbox.vue'
 import Input from '@/components/ui/Input.vue'
 import Label from '@/components/ui/Label.vue'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
@@ -21,6 +22,7 @@ const step = ref<1 | 2 | 3>(1)
 const restoring = ref(false)
 const setupStatus = useSetupStatus()
 const form = ref({ displayName: '', username: '', email: '', password: '', confirm: '' })
+const starterSet = ref(true)
 const touched = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -70,6 +72,7 @@ async function submit() {
       password: form.value.password,
       displayName: form.value.displayName.trim() || undefined,
       email: form.value.email.trim() || undefined,
+      starterSet: starterSet.value,
     })
     queryClient.setQueryData(qk.setupStatus, (old: api.SetupStatus | undefined) => ({ version: old?.version ?? '', needsSetup: false }))
     try {
@@ -165,6 +168,13 @@ async function submit() {
         />
         <p v-if="touched && errors.confirm" id="su-confirm-err" class="text-xs text-destructive">{{ errors.confirm }}</p>
       </div>
+      <label class="flex items-start gap-2.5 text-sm" for="starter-set">
+        <Checkbox id="starter-set" v-model="starterSet" class="mt-0.5" data-testid="setup-starter-set" />
+        <span>
+          <span class="font-medium">{{ t('setup.starterSet') }}</span>
+          <span class="mt-0.5 block text-xs text-muted-foreground">{{ t('setup.starterSetHint') }}</span>
+        </span>
+      </label>
       <Button type="submit" size="lg" class="mt-1 w-full" :loading="busy">{{ t('setup.create') }}</Button>
     </form>
 

@@ -96,9 +96,11 @@ func (h *headBuffer) Write(p []byte) (int, error) {
 
 // Options are per-file ingest options.
 type Options struct {
-	Title    string
-	FolderID *string
-	OwnerID  *string
+	Title string
+	// DocumentDate is YYYY-MM-DD when the caller already knows it.
+	DocumentDate string
+	FolderID     *string
+	OwnerID      *string
 	// Source is upload, consume, email, cloud, webdav, ftp, filerequest or api.
 	Source string
 	// SourceDetail names the account, rule, sender or request.
@@ -229,6 +231,9 @@ func (s *Service) Ingest(ctx context.Context, sp *Spooled, opts Options) (*store
 		SourceURL:        opts.SourceURL,
 		SpaceID:          opts.SpaceID,
 		Sensitivity:      opts.Sensitivity,
+	}
+	if d := strings.TrimSpace(opts.DocumentDate); d != "" {
+		doc.DocumentDate = &d
 	}
 	err := s.store.CreateDocument(ctx, doc)
 	if errors.Is(err, store.ErrInvalidRef) && (doc.FolderID != nil || doc.CorrespondentID != nil || doc.DocumentTypeID != nil) {

@@ -11,6 +11,8 @@ import (
 
 	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/auth"
+	"github.com/crate-docs/crate/internal/smart"
+	"github.com/crate-docs/crate/internal/sso"
 	"github.com/crate-docs/crate/internal/store"
 )
 
@@ -71,10 +73,17 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) error {
-	var c credentials
-	if err := decodeJSON(r, &c); err != nil {
+	var body struct {
+		credentials
+		// StarterSet adds the built-in kinds and tags. Omitted means no, so
+		// older clients and existing tests keep an empty taxonomy. The setup
+		// wizard sends true.
+		StarterSet *bool `json:"starterSet"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
 		return err
 	}
+	c := body.credentials
 	if n, err := s.store.CountUsers(r.Context()); err != nil {
 		return err
 	} else if n > 0 {
@@ -94,6 +103,13 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	_ = s.store.Audit(r.Context(), &u.ID, "setup.complete", "user", u.ID, nil)
+	if body.StarterSet != nil && *body.StarterSet {
+		if _, err := smart.ApplyStarter(r.Context(), s.store); err != nil {
+			// The admin account already exists; failing setup here would
+			// make a retry return "already set up".
+			s.log.Error("starter set", "err", err)
+		}
+	}
 	s.log.Info("first-run setup complete", "admin", u.Username)
 	if err := s.startSession(w, r, u); err != nil {
 		return err
@@ -171,6 +187,42 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, userFrom(r.Context()))
+	return nil
+}
+
+// patchMe lets the signed-in user change their own name, email and username.
+// Changing the username requires the current password, unless the account
+// was created by single sign-on and has no password.
+func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		DisplayName     *string `json:"displayName"`
+		Email           *string `json:"email"`
+		Username        *string `json:"username"`
+		CurrentPassword string  `json:"currentPassword"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	p, err := profilePatch(body.DisplayName, body.Email, body.Username)
+	if err != nil {
+		return err
+	}
+	self := userFrom(r.Context())
+	if p.Username != nil && !strings.EqualFold(*p.Username, self.Username) && self.PasswordHash != sso.NoPassword {
+		ok, _ := auth.VerifyPassword(body.CurrentPassword, self.PasswordHash)
+		if !ok {
+			return &apiError{http.StatusUnauthorized, "invalid_credentials", "current password is incorrect"}
+		}
+	}
+	u, err := s.store.UpdateUser(r.Context(), self.ID, p)
+	if errors.Is(err, store.ErrConflict) {
+		return profileConflict(err)
+	}
+	if err != nil {
+		return err
+	}
+	_ = s.store.Audit(r.Context(), &u.ID, "user.update", "user", u.ID, map[string]string{"username": u.Username})
+	writeJSON(w, http.StatusOK, u)
 	return nil
 }
 

@@ -1,12 +1,15 @@
 # Crate with PostgreSQL instead of SQLite.
 #
-#   docker compose -f docker/compose.postgres.yaml up -d
+#   docker compose -f docker/compose.postgres.yaml up -d --build
 #
 # Change POSTGRES_PASSWORD (and the matching CRATE_DATABASE_URL) first.
+# Builds crate:dev from this repo until a registry image is published.
 services:
   crate:
-    image: ghcr.io/crate-docs/crate:latest
-    # build: { context: .., dockerfile: Dockerfile }
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: crate:dev
     container_name: crate
     restart: unless-stopped
     depends_on:
@@ -15,7 +18,7 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./data:/data
+      - ./data:/data:Z
     environment:
       PUID: "1000"
       PGID: "1000"

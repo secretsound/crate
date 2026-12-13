@@ -59,7 +59,7 @@ export const ACTION_OPTIONS = [
   ['applySuggestions', 'automations.actApplySuggestions'],
 ] as const
 
-export const SOURCES = ['upload', 'email', 'consume', 'cloud', 'webdav', 'api']
+export const SOURCES = ['upload', 'email', 'consume', 'folder', 'cloud', 'webdav', 'api']
 
 export const TEMPLATE_VARIABLES = [
   'document.title',

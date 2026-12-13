@@ -28,6 +28,7 @@
     "npm:typescript@~5.9.3": "5.9.3",
     "npm:vite-plugin-pwa@2": "2.0.0_vite@8.4.2_workbox-build@7.4.1_workbox-window@7.4.1_@types+node@24.19.5",
     "npm:vite@^8.4.0": "8.4.2_@types+node@24.19.5_esbuild@0.27.7_jiti@2.7.0",
+    "npm:vitest@*": "5.1.2_@types+node@24.19.5_jsdom@31.2.0_vite@8.4.2",
     "npm:vitest@^5.1.0": "5.1.2_@types+node@24.19.5_jsdom@31.2.0_vite@8.4.2",
     "npm:vue-i18n@^11.4.0": "11.4.28_vue@3.5.47_typescript@5.9.3",
     "npm:vue-router@^4.6.0": "4.6.5_vue@3.5.47_typescript@5.9.3",

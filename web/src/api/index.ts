@@ -80,6 +80,8 @@ export const auth = {
   /** Resolves with a provider logout URL when SSO sign-out should continue there. */
   logout: () => http.post<{ endSessionUrl?: string } | undefined>('/auth/logout'),
   me: () => http.get<User>('/auth/me', { silent401: true }),
+  updateProfile: (body: { displayName?: string; email?: string; username?: string; currentPassword?: string }) =>
+    http.patch<User>('/auth/me', body),
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     http.post<void>('/auth/password', body, { silent401: true }),
 }

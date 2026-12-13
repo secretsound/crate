@@ -1,21 +1,26 @@
 # Minimal Crate deployment with the built-in SQLite database.
 #
-#   docker compose -f docker/compose.yaml up -d
+#   docker compose -f docker/compose.yaml up -d --build
 #   open http://localhost:8080 and create your admin account
 #
 # Everything (database, originals, archive PDFs, thumbnails) lives in the
 # /data volume. Drop files into <data>/consume to import them automatically.
+#
+# No registry image is published yet, so this builds crate:dev from the repo.
+# When one exists, drop the build block and set:
+#   image: ghcr.io/secretsound/crate:latest
 services:
   crate:
-    image: ghcr.io/crate-docs/crate:latest
-    # To build from source instead, uncomment:
-    # build: { context: .., dockerfile: Dockerfile }
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: crate:dev
     container_name: crate
     restart: unless-stopped
     ports:
       - "8080:8080"
     volumes:
-      - ./data:/data
+      - ./data:/data:Z
     environment:
       PUID: "1000"
       PGID: "1000"

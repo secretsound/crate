@@ -39,7 +39,7 @@ var TriggerTypes = []string{
 }
 
 // Sources a document can arrive from (document.added filter).
-var Sources = []string{events.SourceUpload, events.SourceEmail, events.SourceConsume, events.SourceCloud, events.SourceWebDAV, events.SourceAPI, "scanner", "telegram", "clip"}
+var Sources = []string{events.SourceUpload, events.SourceEmail, events.SourceConsume, events.SourceFolder, events.SourceCloud, events.SourceWebDAV, events.SourceAPI, "scanner", "telegram", "clip"}
 
 // Schedule modes.
 const (

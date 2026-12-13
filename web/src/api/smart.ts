@@ -396,6 +396,29 @@ export const starterPacks = {
   apply: (id: string) => http.post<StarterPackResult>(`/starter-packs/${enc(id)}/apply`),
 }
 
+export interface StarterSetItem {
+  name: string
+  exists: boolean
+}
+
+/** What applying the home starter set added. Existing names are left alone. */
+export interface StarterSetReport {
+  id: string
+  name: string
+  description: string
+  kinds: StarterSetItem[]
+  tags: StarterSetItem[]
+  kindsAdded: number
+  tagsAdded: number
+  present: number
+  added: number
+}
+
+export const starterSet = {
+  preview: () => http.get<StarterSetReport>('/starter-set'),
+  apply: () => http.post<StarterSetReport>('/starter-set'),
+}
+
 // ---- OCR engine routing
 
 export type OcrEngineId = 'ocrmypdf' | 'vision' | 'remote'

@@ -79,7 +79,13 @@ func (p OpenAI) completeVision(ctx context.Context, c Completion) (string, error
 	if len(resp.Choices) == 0 {
 		return "", fmt.Errorf("openai returned no choices")
 	}
-	return resp.Choices[0].Message.Content, nil
+	if text := resp.Choices[0].Message.text(); text != "" {
+		return text, nil
+	}
+	if reason := resp.Choices[0].FinishReason; reason != "" {
+		return "", fmt.Errorf("openai returned an empty message (finish_reason: %s)", reason)
+	}
+	return "", fmt.Errorf("openai returned an empty message")
 }
 
 func (p Ollama) completeVision(ctx context.Context, c Completion) (string, error) {

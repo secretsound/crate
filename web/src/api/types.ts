@@ -29,6 +29,8 @@ export interface SetupRequest {
   password: string
   displayName?: string
   email?: string
+  /** When true, first-run setup also adds the built-in kinds and tags. */
+  starterSet?: boolean
 }
 
 export interface CreateUserRequest extends SetupRequest {
@@ -44,6 +46,7 @@ export interface AdminUser extends User {
 export interface UserPatch {
   displayName?: string
   email?: string
+  username?: string
   role?: Role
   familyRole?: 'owner' | 'adult' | 'teen'
   disabled?: boolean

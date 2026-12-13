@@ -16,6 +16,7 @@ func (s *Server) smartRoutes(r chi.Router) {
 	s.versionTextRoutes(r)
 	s.piiRoutes(r)
 	s.packRoutes(r)
+	s.starterRoutes(r)
 	s.ocrRoutes(r)
 	s.voiceRoutes(r)
 }

@@ -1,5 +1,5 @@
 import type { Checklist, ChecklistItem, ChecklistRule, ChecklistTemplate, CalendarFeed, CalendarFilters, DocumentFacts, ExtractionField, Gap, GapState, KindExtraction, Translation, YearReview } from '../src/api/smart'
-import { db, liveDocs, onResetDb } from './db'
+import { db, liveDocs, onResetDb, slugId } from './db'
 
 type Handler = (req: Request, url: URL, params: string[]) => Response | Promise<Response>
 type Route = (method: string, path: string, handler: Handler) => void
@@ -505,6 +505,9 @@ export function registerSmartRoutes(route: Route, deps: Deps) {
     if (!p) throw notFound('Starter pack')
     return json(packView(p))
   })
+  route('GET', '/starter-set', () => json(applyStarterSet(false)))
+  route('POST', '/starter-set', () => json(applyStarterSet(true)))
+
   route('POST', '/starter-packs/:id/apply', (_req, _url, params) => {
     const p = packList.find((x) => x.id === params[0])
     if (!p) throw notFound('Starter pack')
@@ -579,4 +582,48 @@ export function registerSmartRoutes(route: Route, deps: Deps) {
     if (!Array.isArray(b.regions) || b.regions.length === 0) throw bad('choose at least one area to redact')
     return json(doc)
   })
+}
+
+// Keep in sync with internal/smart/starter/home.json. Names stay English.
+const STARTER_KINDS = [
+  'Bill', 'Receipt', 'Invoice', 'Bank statement', 'Tax document', 'Insurance policy', 'Contract', 'Letter',
+  'Medical record', 'ID document', 'Manual', 'Warranty', 'Payslip', 'Mortgage / loan', 'Vehicle document',
+  'School document', 'Photo of document', 'Other',
+]
+const STARTER_TAGS: [string, string][] = [
+  ['Important', '#ef4444'], ['To review', '#f97316'], ['Paid', '#22c55e'], ['Unpaid', '#eab308'],
+  ['Tax', '#6366f1'], ['Medical', '#ec4899'], ['Insurance', '#14b8a6'], ['Home', '#0ea5e9'],
+  ['Vehicle', '#84cc16'], ['Work', '#a855f7'], ['Personal', '#3b82f6'], ['Archived', '#64748b'],
+  ['Reference', '#64748b'],
+]
+
+/** Adds missing kinds and tags. Existing names keep their color and settings. */
+export function applyStarterSet(write: boolean) {
+  const kinds = STARTER_KINDS.map((name) => {
+    const hit = db.documentTypes.some((d) => d.name.toLowerCase() === name.toLowerCase())
+    if (!hit && write) {
+      db.documentTypes.push({ id: slugId('dt', name, (id) => db.documentTypes.some((d) => d.id === id)), name })
+    }
+    return { name, exists: hit }
+  })
+  const tags = STARTER_TAGS.map(([name, color]) => {
+    const hit = db.tags.some((t) => t.name.toLowerCase() === name.toLowerCase())
+    if (!hit && write) {
+      db.tags.push({ id: slugId('tag', name, (id) => db.tags.some((t) => t.id === id)), name, color, parentId: null })
+    }
+    return { name, exists: hit }
+  })
+  const kindsAdded = kinds.filter((k) => !k.exists).length
+  const tagsAdded = tags.filter((t) => !t.exists).length
+  return {
+    id: 'home',
+    name: 'Common documents',
+    description: 'Kinds and tags a home archive usually needs. Names stay in English because search uses them.',
+    kinds,
+    tags,
+    kindsAdded,
+    tagsAdded,
+    present: kinds.length + tags.length - kindsAdded - tagsAdded,
+    added: kindsAdded + tagsAdded,
+  }
 }

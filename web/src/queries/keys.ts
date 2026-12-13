@@ -44,4 +44,5 @@ export const qk = {
   cloudProviders: ['sources', 'cloud', 'providers'] as const,
   cloudSources: ['sources', 'cloud'] as const,
   fileRequests: ['sources', 'file-requests'] as const,
+  folderSources: ['sources', 'folders'] as const,
 }

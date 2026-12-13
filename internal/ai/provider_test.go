@@ -99,6 +99,46 @@ func TestProviderRequests(t *testing.T) {
 	}
 }
 
+func TestOpenAIReadsReasoningWhenContentIsEmpty(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "reasoning field",
+			body: `{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"","reasoning":"The user says ping."}}]}`,
+			want: "The user says ping.",
+		},
+		{
+			name: "reasoning_content",
+			body: `{"choices":[{"message":{"content":null,"reasoning_content":"ok"}}]}`,
+			want: "ok",
+		},
+		{
+			name: "content parts win over reasoning",
+			body: `{"choices":[{"message":{"content":[{"type":"text","text":"ok"}],"reasoning":"thinking"}}]}`,
+			want: "ok",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			oa := OpenAI{BaseURL: srv.URL + "/v1", Model: "qwen", Client: srv.Client()}
+			got, err := oa.Complete(context.Background(), Completion{Messages: []Message{{Role: "user", Content: "ping"}}, MaxTokens: 16})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %q", got)
+			}
+		})
+	}
+}
+
 func TestBuildChatPromptOmitsUnretrievedText(t *testing.T) {
 	prompt := BuildChatPrompt("what is the policy?", nil, []Excerpt{{
 		DocumentID: "a", Title: "Policy", Text: "policy number ABC-123",

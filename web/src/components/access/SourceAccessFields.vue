@@ -8,7 +8,7 @@ import { notifyError, notifySuccess } from '@/lib/notify'
 import { ak, useDirectory, useSourceAccess, useSpaces } from '@/queries/access'
 
 /** Owner and space for everything one email account, cloud source or upload link imports. */
-const props = defineProps<{ kind: 'email' | 'cloud' | 'request'; id: string }>()
+const props = defineProps<{ kind: 'email' | 'cloud' | 'request' | 'folder'; id: string }>()
 const { t } = useI18n()
 const qc = useQueryClient()
 const access = useSourceAccess(() => props.kind, () => props.id)

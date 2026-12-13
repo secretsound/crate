@@ -20,6 +20,7 @@ import (
 	"github.com/crate-docs/crate/internal/ingest/cloud"
 	"github.com/crate-docs/crate/internal/ingest/email"
 	"github.com/crate-docs/crate/internal/ingest/filerequest"
+	"github.com/crate-docs/crate/internal/ingest/folder"
 	"github.com/crate-docs/crate/internal/ingest/ftp"
 	"github.com/crate-docs/crate/internal/ingest/runs"
 	"github.com/crate-docs/crate/internal/ingest/webdav"
@@ -61,10 +62,15 @@ func newSourcesEnv(t *testing.T) *testEnv {
 	bp := barcode.New(ing, files, "", log)
 	queue.Register(barcode.JobType, bp.Handle)
 	ing.SetPreStage(bp.PreStage)
+	folders := folder.NewManager(folder.NewRepo(st), ing, tracker, folder.Config{
+		DataDir: dataDir, ConsumeDir: filepath.Join(dataDir, "consume"),
+		ConsumeEnabled: true, ConsumePoll: cfg.ConsumePollInterval,
+	}, log)
 	sources := &Sources{
 		Email: em, Cloud: cm, Requests: fr, Runs: tracker,
 		FTP: ftp.New(st, ing, log), Barcode: bp,
-		WebDAV: webdav.New(ing, "/dav/inbox", cfg.MaxUploadMB<<20),
+		WebDAV:  webdav.New(ing, "/dav/inbox", cfg.MaxUploadMB<<20),
+		Folders: folders,
 	}
 	web := fstest.MapFS{"index.html": {Data: []byte("<html><head></head><body>app</body></html>")}}
 	s := New(Deps{

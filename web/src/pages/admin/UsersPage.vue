@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
-import { AlertCircle, KeyRound, MoreHorizontal, ShieldCheck, User as UserIcon, UserCheck, UserPlus, UserX } from '@lucide/vue'
+import { AlertCircle, KeyRound, MoreHorizontal, Pencil, ShieldCheck, User as UserIcon, UserCheck, UserPlus, UserX } from '@lucide/vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -95,6 +95,45 @@ async function confirmDisable() {
   const u = disableTarget.value
   disableTarget.value = null
   if (u) await update(u, { disabled: true })
+}
+
+const editTarget = ref<AdminUser | null>(null)
+const editForm = ref({ displayName: '', username: '', email: '' })
+const editBusy = ref(false)
+const editError = ref('')
+const editOpen = computed({
+  get: () => !!editTarget.value,
+  set: (v) => {
+    if (!v) editTarget.value = null
+  },
+})
+function startEdit(u: AdminUser) {
+  editForm.value = { displayName: u.displayName, username: u.username, email: u.email }
+  editError.value = ''
+  editTarget.value = u
+}
+async function submitEdit() {
+  const u = editTarget.value
+  const displayName = editForm.value.displayName.trim()
+  const username = editForm.value.username.trim()
+  const email = editForm.value.email.trim()
+  if (!u || !displayName || !username) {
+    editError.value = t('settings.profile.incomplete')
+    return
+  }
+  editBusy.value = true
+  editError.value = ''
+  try {
+    await api.users.update(u.id, { displayName, username, email })
+    await qc.invalidateQueries({ queryKey: qk.users })
+    if (u.id === me.data.value?.id) await qc.invalidateQueries({ queryKey: qk.me })
+    editTarget.value = null
+    notifySuccess(t('admin.updated', { name: displayName || username }))
+  } catch (err) {
+    editError.value = errorMessage(err)
+  } finally {
+    editBusy.value = false
+  }
 }
 
 const resetTarget = ref<AdminUser | null>(null)
@@ -197,6 +236,7 @@ async function submitReset() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem @select="startEdit(u)"> <Pencil /> {{ t('admin.editProfile') }} </DropdownMenuItem>
                   <DropdownMenuItem v-if="u.role !== 'admin'" @select="update(u, { role: 'admin' })">
                     <ShieldCheck /> {{ t('admin.makeAdmin') }}
                   </DropdownMenuItem>
@@ -253,6 +293,33 @@ async function submitReset() {
       <template #footer>
         <Button variant="ghost" @click="addOpen = false">{{ t('common.cancel') }}</Button>
         <Button type="submit" form="add-user-form" :loading="busy">{{ t('common.create') }}</Button>
+      </template>
+    </Dialog>
+
+    <Dialog
+      v-model:open="editOpen"
+      :title="t('admin.editProfileTitle', { name: editTarget ? name(editTarget) : '' })"
+      :description="t('admin.editProfileBody')"
+      size="sm"
+    >
+      <form id="edit-user-form" class="grid gap-3" novalidate @submit.prevent="submitEdit">
+        <p v-if="editError" role="alert" class="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive">{{ editError }}</p>
+        <div class="grid gap-1.5">
+          <Label for="eu-name">{{ t('settings.profile.name') }}</Label>
+          <Input id="eu-name" v-model="editForm.displayName" autocomplete="off" />
+        </div>
+        <div class="grid gap-1.5">
+          <Label for="eu-username">{{ t('settings.profile.username') }}</Label>
+          <Input id="eu-username" v-model="editForm.username" autocomplete="off" autocapitalize="none" spellcheck="false" />
+        </div>
+        <div class="grid gap-1.5">
+          <Label for="eu-email">{{ t('settings.profile.email') }}</Label>
+          <Input id="eu-email" v-model="editForm.email" type="email" autocomplete="off" />
+        </div>
+      </form>
+      <template #footer>
+        <Button variant="ghost" @click="editOpen = false">{{ t('common.cancel') }}</Button>
+        <Button type="submit" form="edit-user-form" :loading="editBusy">{{ t('common.save') }}</Button>
       </template>
     </Dialog>
 

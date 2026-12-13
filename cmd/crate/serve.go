@@ -151,14 +151,6 @@ func serveCmd() error {
 		defer wg.Done()
 		queue.Run(bgCtx)
 	}()
-	if cfg.ConsumeEnabled {
-		w := ingest.NewWatcher(cfg.ConsumeDir, cfg.ConsumePollInterval, cfg.ConsumeSubdirsAsFolders, ing, log)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			w.Run(bgCtx)
-		}()
-	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

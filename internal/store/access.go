@@ -223,7 +223,7 @@ func (s *Store) UserCanSeeDocument(ctx context.Context, u *User, docID string) b
 }
 
 // Ingest sources that carry their own owner and space.
-var sourceTables = map[string]bool{"email_accounts": true, "cloud_sources": true, "file_requests": true}
+var sourceTables = map[string]bool{"email_accounts": true, "cloud_sources": true, "file_requests": true, "folder_sources": true}
 
 // SourceAccess returns the owner and space configured on an email account,
 // cloud source or upload link.

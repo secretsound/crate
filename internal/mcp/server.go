@@ -94,12 +94,12 @@ func (d Deps) verify(ctx context.Context, token string, _ *http.Request) (*mcpau
 }
 
 func addTools(server *mcpsdk.Server, d Deps) {
-	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "search_documents", Description: "Search the archive. mode is keyword, semantic, or hybrid."}, d.searchDocuments)
+	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "search_documents", Description: "Search the archive. mode is keyword, semantic, or hybrid. Name filters go in the query: entity:Nova, tag:tax, from:acme, type:receipt, folder:Taxes."}, d.searchDocuments)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "get_document", Description: "Return one document's metadata and custom fields."}, d.getDocument)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "get_document_text", Description: "Return the extracted text of a document."}, d.getDocumentText)
-	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "update_metadata", Description: "Update a document's metadata. Requires a write token."}, d.updateMetadata)
+	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "update_metadata", Description: "Update a document's metadata. Folder, correspondent, kind, tag and entity values accept an id or a case-insensitive name. Requires a write token."}, d.updateMetadata)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "list_tags", Description: "List tags."}, d.listTags)
-	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "upload_document", Description: "Upload a document from base64 bytes. Requires a write token."}, d.uploadDocument)
+	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "upload_document", Description: "Upload a document and file it in the same call. Folder, correspondent, kind, tags and entities accept an id or a case-insensitive name. A folder may be a path like /Taxes/2025. A duplicate checksum returns the existing document and does not change its metadata. Requires a write token."}, d.uploadDocument)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "ask_archive", Description: "Ask a question answered only from retrieved archive excerpts."}, d.askArchive)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "list_expiring", Description: "List documents with a due, expiry, renewal, or validity date coming up."}, d.listExpiring)
 }

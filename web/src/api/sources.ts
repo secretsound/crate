@@ -178,6 +178,50 @@ export interface PublicRequest {
   remaining: number | null
 }
 
+export type FolderPostAction = 'keep' | 'move' | 'delete'
+
+export interface FolderSource {
+  id: ID
+  name: string
+  path: string
+  enabled: boolean
+  builtin: boolean
+  pathLocked: boolean
+  pollSeconds: number
+  subdirsAsFolders: boolean
+  postAction: FolderPostAction
+  pattern: string
+  minAgeSeconds: number
+  folderId?: ID | null
+  documentTypeId?: ID | null
+  tagIds: ID[]
+  entityIds: ID[]
+  ownerId?: ID | null
+  spaceId?: ID | null
+  createdAt: string
+  updatedAt: string
+  lastRun?: SourceRun | null
+  totalImported?: number
+  running?: boolean
+}
+
+export interface FolderWrite {
+  name?: string
+  path?: string
+  enabled?: boolean
+  pollSeconds?: number
+  subdirsAsFolders?: boolean
+  postAction?: FolderPostAction
+  pattern?: string
+  minAgeSeconds?: number
+  folderId?: ID | null
+  documentTypeId?: ID | null
+  tagIds?: ID[]
+  entityIds?: ID[]
+  ownerId?: ID | null
+  spaceId?: ID | null
+}
+
 export const sources = {
   status: () => http.get<SourcesStatus>('/sources/status'),
   updateSettings: (body: SourceSettingsPatch) => http.patch<SourcesStatus>('/sources/settings', body),
@@ -208,5 +252,13 @@ export const sources = {
     remove: (id: ID) => http.delete(`/file-requests/${enc(id)}`),
     public: (token: string) => http.get<PublicRequest>(`/file-requests/public/${enc(token)}`),
     upload: (token: string, body: FormData) => http.post<Document>(`/file-requests/public/${enc(token)}`, body),
+  },
+  folders: {
+    list: () => http.get<Items<FolderSource>>('/sources/folders'),
+    create: (body: FolderWrite) => http.post<FolderSource>('/sources/folders', body),
+    update: (id: ID, body: FolderWrite) => http.patch<FolderSource>(`/sources/folders/${enc(id)}`, body),
+    remove: (id: ID) => http.delete(`/sources/folders/${enc(id)}`),
+    check: (body: { path: string; postAction?: string }) => http.post<{ ok: boolean; path: string }>('/sources/folders/check', body),
+    run: (id: ID) => http.post<SourceRun>(`/sources/folders/${enc(id)}/run`),
   },
 }

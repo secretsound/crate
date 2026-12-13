@@ -14,7 +14,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/pipeline"
 	"github.com/crate-docs/crate/internal/storage"
@@ -39,6 +38,9 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if f, err = s.prepareDocumentFilter(r.Context(), f); err != nil {
+		return err
+	}
 	docs, next, total, err := s.store.ListDocuments(r.Context(), f)
 	if err != nil {
 		return err
@@ -58,11 +60,8 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("expected multipart/form-data with one or more 'file' fields")
 	}
 	var (
-		files    []*ingest.Spooled
-		folderID string
-		title    string
-		spaceID  string
-		sens     string
+		files  []*ingest.Spooled
+		fields = map[string][]string{}
 	)
 	defer func() {
 		for _, f := range files {
@@ -77,8 +76,8 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return badRequest("invalid multipart body: %v", err)
 		}
-		switch part.FormName() {
-		case "file":
+		name := part.FormName()
+		if name == "file" {
 			if part.FileName() == "" {
 				part.Close()
 				return badRequest("file field is missing a filename")
@@ -93,25 +92,22 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 				return fmt.Errorf("spool upload: %w", err)
 			}
 			files = append(files, sp)
-		case "folderId", "title", "spaceId", "sensitivity":
-			b, err := io.ReadAll(io.LimitReader(part, 4096))
-			part.Close()
-			if err != nil {
-				return badRequest("invalid form field")
-			}
-			switch part.FormName() {
-			case "folderId":
-				folderID = strings.TrimSpace(string(b))
-			case "spaceId":
-				spaceID = strings.TrimSpace(string(b))
-			case "sensitivity":
-				sens = strings.TrimSpace(string(b))
-			default:
-				title = strings.TrimSpace(string(b))
-			}
-		default:
-			part.Close()
+			continue
 		}
+		if !uploadField(name) {
+			part.Close()
+			continue
+		}
+		limit := int64(4096)
+		if name == "notes" {
+			limit = 1 << 16
+		}
+		b, err := io.ReadAll(io.LimitReader(part, limit))
+		part.Close()
+		if err != nil {
+			return badRequest("invalid form field")
+		}
+		fields[name] = append(fields[name], string(b))
 	}
 	if len(files) == 0 {
 		return badRequest("no files uploaded; use one or more 'file' fields")
@@ -125,30 +121,8 @@ func (s *Server) uploadDocuments(w http.ResponseWriter, r *http.Request) error {
 	if kind, _ := r.Context().Value(authKindKey).(authKind); kind == authBearer {
 		opts.Source = "api"
 	}
-	if spaceID != "" {
-		if err := s.checkSpaceWrite(r, spaceID); err != nil {
-			return err
-		}
-		opts.SpaceID = &spaceID
-	}
-	if sens != "" {
-		lvl, ok := access.ParseSensitivity(sens)
-		if !ok {
-			return badRequest("sensitivity must be normal, sensitive or secret")
-		}
-		opts.Sensitivity = lvl
-	}
-	if folderID != "" {
-		if _, err := s.store.GetFolder(r.Context(), folderID); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return &apiError{http.StatusBadRequest, "invalid_reference", "folder not found"}
-			}
-			return err
-		}
-		opts.FolderID = &folderID
-	}
-	if len(files) == 1 {
-		opts.Title = title
+	if err := s.applyUploadFields(r, &opts, fields, len(files) == 1); err != nil {
+		return err
 	}
 	out := make([]*store.Document, 0, len(files))
 	for _, f := range files {
@@ -297,6 +271,9 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 		beforeFieldValues, _ = s.store.GetDocumentFieldValues(r.Context(), id)
 	}
 	before, _ := s.store.GetDocument(r.Context(), id)
+	if err := s.resolvePatchRefs(r.Context(), &patch); err != nil {
+		return err
+	}
 	if err := s.store.UpdateDocument(r.Context(), id, patch); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound("document")

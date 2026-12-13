@@ -11,6 +11,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/crate-docs/crate/internal/access"
 	"github.com/crate-docs/crate/internal/ai"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/store"
@@ -140,30 +141,54 @@ func (d Deps) updateMetadata(ctx context.Context, req *mcpsdk.CallToolRequest, i
 			patch.DocumentDate = store.Optional[string]{Set: true, Value: &date}
 		}
 	}
-	setID := func(v *string) store.Optional[string] {
-		if v != nil && strings.TrimSpace(*v) == "" {
-			return store.Optional[string]{Set: true}
-		}
-		return store.Optional[string]{Set: true, Value: v}
-	}
 	if in.CorrespondentID != nil {
-		patch.CorrespondentID = setID(in.CorrespondentID)
+		id, err := d.resolvePatchID(ctx, *in.CorrespondentID, func(ctx context.Context, ref string) (string, error) {
+			got, err := d.Store.ResolveFiling(ctx, store.FilingRefs{Correspondent: ref})
+			if err != nil || got.CorrespondentID == nil {
+				return "", err
+			}
+			return *got.CorrespondentID, nil
+		})
+		if err != nil {
+			return nil, docOut{}, err
+		}
+		patch.CorrespondentID = id
 	}
 	if in.DocumentTypeID != nil {
-		patch.DocumentTypeID = setID(in.DocumentTypeID)
+		id, err := d.resolvePatchID(ctx, *in.DocumentTypeID, func(ctx context.Context, ref string) (string, error) {
+			got, err := d.Store.ResolveFiling(ctx, store.FilingRefs{DocumentType: ref})
+			if err != nil || got.DocumentTypeID == nil {
+				return "", err
+			}
+			return *got.DocumentTypeID, nil
+		})
+		if err != nil {
+			return nil, docOut{}, err
+		}
+		patch.DocumentTypeID = id
 	}
 	if in.FolderID != nil {
-		patch.FolderID = setID(in.FolderID)
+		id, err := d.resolvePatchID(ctx, *in.FolderID, d.Store.ResolveFolderID)
+		if err != nil {
+			return nil, docOut{}, err
+		}
+		patch.FolderID = id
 	}
 	if in.Notes != nil {
 		patch.Notes = store.Optional[string]{Set: true, Value: in.Notes}
 	}
 	if in.TagIDs != nil {
-		tags := *in.TagIDs
+		tags, err := d.resolveList(ctx, *in.TagIDs, d.Store.ResolveTagID)
+		if err != nil {
+			return nil, docOut{}, err
+		}
 		patch.TagIDs = store.Optional[[]string]{Set: true, Value: &tags}
 	}
 	if in.EntityIDs != nil {
-		entities := *in.EntityIDs
+		entities, err := d.resolveList(ctx, *in.EntityIDs, d.Store.ResolvePersonID)
+		if err != nil {
+			return nil, docOut{}, err
+		}
 		patch.Org.PersonIDs = store.Optional[[]string]{Set: true, Value: &entities}
 	}
 	if err := d.Store.UpdateDocument(ctx, in.DocumentID, patch); err != nil {
@@ -202,14 +227,24 @@ func (d Deps) listTags(ctx context.Context, req *mcpsdk.CallToolRequest, _ struc
 }
 
 type uploadIn struct {
-	Filename      string `json:"filename"`
-	ContentBase64 string `json:"contentBase64"`
-	Title         string `json:"title,omitempty"`
+	Filename      string   `json:"filename"`
+	ContentBase64 string   `json:"contentBase64"`
+	Title         string   `json:"title,omitempty" jsonschema:"title to store; defaults to the filename"`
+	DocumentDate  string   `json:"documentDate,omitempty" jsonschema:"YYYY-MM-DD"`
+	Notes         string   `json:"notes,omitempty"`
+	Location      string   `json:"location,omitempty" jsonschema:"where the paper copy is kept, for example Box 3"`
+	Folder        string   `json:"folder,omitempty" jsonschema:"folder id, name, or path such as /Taxes/2025"`
+	Tags          []string `json:"tags,omitempty" jsonschema:"tag ids or names"`
+	Entities      []string `json:"entities,omitempty" jsonschema:"entity ids or names (people, pets, vehicles, properties)"`
+	Correspondent string   `json:"correspondent,omitempty" jsonschema:"sender id or name"`
+	DocumentType  string   `json:"documentType,omitempty" jsonschema:"kind id or name"`
+	SpaceID       string   `json:"spaceId,omitempty"`
+	Sensitivity   string   `json:"sensitivity,omitempty" jsonschema:"normal, sensitive or secret"`
 }
 
 type uploadOut struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	docOut
+	Duplicate bool `json:"duplicate,omitempty"`
 }
 
 func (d Deps) uploadDocument(ctx context.Context, req *mcpsdk.CallToolRequest, in uploadIn) (*mcpsdk.CallToolResult, uploadOut, error) {
@@ -240,13 +275,102 @@ func (d Deps) uploadDocument(ctx context.Context, req *mcpsdk.CallToolRequest, i
 	if len(raw) > 32<<20 {
 		return nil, uploadOut{}, errors.New("file exceeds 32MB")
 	}
+	date := strings.TrimSpace(in.DocumentDate)
+	if date != "" {
+		if len(date) >= 10 {
+			date = date[:10]
+		}
+		if _, err := time.Parse("2006-01-02", date); err != nil {
+			return nil, uploadOut{}, errors.New("documentDate must be YYYY-MM-DD")
+		}
+	}
+	var sens access.Sensitivity
+	if strings.TrimSpace(in.Sensitivity) != "" {
+		lvl, ok := access.ParseSensitivity(in.Sensitivity)
+		if !ok {
+			return nil, uploadOut{}, errors.New("sensitivity must be normal, sensitive or secret")
+		}
+		sens = lvl
+	}
+	var spaceID *string
+	if id := strings.TrimSpace(in.SpaceID); id != "" {
+		if _, err := d.Store.GetSpace(ctx, id); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, uploadOut{}, errors.New("unknown space")
+			}
+			return nil, uploadOut{}, err
+		}
+		spaceID = &id
+	}
+	filing, err := d.Store.ResolveFiling(ctx, store.FilingRefs{
+		Folder: in.Folder, Correspondent: in.Correspondent, DocumentType: in.DocumentType,
+		Tags: in.Tags, Entities: in.Entities,
+	})
+	if err != nil {
+		return nil, uploadOut{}, explainMCP(err)
+	}
 	doc, err := d.Ingest.IngestReader(ctx, bytes.NewReader(raw), name, ingest.Options{
-		Title: in.Title, OwnerID: &who.UserID, Source: "api", SourceDetail: "mcp",
+		Title: in.Title, DocumentDate: date, Notes: in.Notes, Location: in.Location,
+		FolderID: filing.FolderID, CorrespondentID: filing.CorrespondentID, DocumentTypeID: filing.DocumentTypeID,
+		TagIDs: filing.TagIDs, EntityIDs: filing.EntityIDs,
+		SpaceID: spaceID, Sensitivity: sens,
+		OwnerID: &who.UserID, Source: "api", SourceDetail: "mcp",
 	})
 	if err != nil {
 		return nil, uploadOut{}, err
 	}
-	return nil, uploadOut{ID: doc.ID, Title: doc.Title}, nil
+	out, err := d.loadDoc(ctx, doc.ID)
+	if err != nil {
+		return nil, uploadOut{}, err
+	}
+	return nil, uploadOut{docOut: out, Duplicate: doc.Duplicate}, nil
+}
+
+func (d Deps) resolvePatchID(ctx context.Context, ref string, resolve func(context.Context, string) (string, error)) (store.Optional[string], error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return store.Optional[string]{Set: true}, nil
+	}
+	id, err := resolve(ctx, ref)
+	if err != nil {
+		return store.Optional[string]{}, explainMCP(err)
+	}
+	return store.Optional[string]{Set: true, Value: &id}, nil
+}
+
+func (d Deps) resolveList(ctx context.Context, refs []string, resolve func(context.Context, string) (string, error)) ([]string, error) {
+	out := []string{}
+	seen := map[string]struct{}{}
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		id, err := resolve(ctx, ref)
+		if err != nil {
+			return nil, explainMCP(err)
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func explainMCP(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalidInput) {
+		msg := err.Error()
+		if i := strings.Index(msg, ": "); i >= 0 {
+			msg = msg[i+2:]
+		}
+		return errors.New(msg)
+	}
+	return err
 }
 
 type askIn struct {

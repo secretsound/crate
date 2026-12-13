@@ -128,6 +128,47 @@ function demoLink(): RequestLink {
 const accounts: Account[] = []
 const clouds: Cloud[] = []
 const links: RequestLink[] = [demoLink()]
+
+interface FolderRow {
+  id: string
+  name: string
+  path: string
+  enabled: boolean
+  builtin: boolean
+  pathLocked: boolean
+  pollSeconds: number
+  subdirsAsFolders: boolean
+  postAction: 'keep' | 'move' | 'delete'
+  pattern: string
+  minAgeSeconds: number
+  folderId: string | null
+  documentTypeId: string | null
+  tagIds: string[]
+  entityIds: string[]
+  ownerId: string | null
+  spaceId: string | null
+  createdAt: string
+  updatedAt: string
+  lastRun: { id: string; sourceType: string; sourceId: string; status: string; imported: number; skipped: number; failed: number; message: string; startedAt: string; finishedAt: string } | null
+  totalImported: number
+  running: boolean
+}
+
+function consumeFolder(): FolderRow {
+  const ts = '2026-01-01T00:00:00.000Z'
+  return {
+    id: 'consume', name: 'Consume folder', path: '/data/consume', enabled: true, builtin: true, pathLocked: true,
+    pollSeconds: 5, subdirsAsFolders: false, postAction: 'delete', pattern: '', minAgeSeconds: 0,
+    folderId: null, documentTypeId: null, tagIds: [], entityIds: [], ownerId: null, spaceId: null,
+    createdAt: ts, updatedAt: ts, lastRun: null, totalImported: 0, running: false,
+  }
+}
+
+const folderRows: FolderRow[] = []
+function resetFolders() {
+  folderRows.splice(0, folderRows.length, consumeFolder())
+}
+resetFolders()
 const edge = { username: 'scanner', hasPassword: false, ftpEnabled: false, ftpPort: 2121, ftpPublicHost: '', barcodesEnabled: true }
 
 onResetDb.push(() => {
@@ -135,6 +176,7 @@ onResetDb.push(() => {
   clouds.splice(0)
   links.splice(0, links.length, demoLink())
   Object.assign(edge, { username: 'scanner', hasPassword: false, ftpEnabled: false, ftpPort: 2121, ftpPublicHost: '', barcodesEnabled: true })
+  resetFolders()
 })
 
 function id() {
@@ -366,4 +408,86 @@ export function registerSourceRoutes(route: Route, h: Helpers) {
     link.uploadCount += 1
     return h.json({ id: id(), title: 'upload', source: 'filerequest', sourceDetail: link.title, originalFilename: 'upload.bin', mimeType: 'application/octet-stream', size: 1, status: 'pending' }, 201)
   }, true)
+
+  const mountHint = 'Mount the host folder into the container, then add the path inside the container. For example: podman run -v /mnt/nas/scans:/mnt/scans:Z (docker accepts the same -v flag). Then add /mnt/scans as a source.'
+  const checkFolderPath = (raw: string) => {
+    const path = raw.trim().replace(/\/+$/, '') || '/'
+    if (!path.startsWith('/')) throw h.bad('path must be absolute, like /mnt/scans')
+    if (path === '/data') throw h.bad("that path is Crate's own data directory")
+    if (/\/(originals|archive|thumbnails|backups)(\/|$)/.test(path)) {
+      throw h.bad("that path is inside Crate's own storage (originals, archive, thumbnails or backups)")
+    }
+    if (path.includes('missing')) throw h.bad(`no such directory. ${mountHint}`)
+    if (path.includes('denied')) throw h.bad(`permission denied. ${mountHint}`)
+    return path
+  }
+
+  route('GET', '/sources/folders', () => {
+    admin(h)
+    return h.json({ items: folderRows })
+  })
+  route('POST', '/sources/folders/check', async (req) => {
+    admin(h)
+    const body = (await req.json()) as { path?: string }
+    const path = checkFolderPath(String(body.path ?? ''))
+    return h.json({ ok: true, path })
+  })
+  route('POST', '/sources/folders', async (req) => {
+    admin(h)
+    const body = (await req.json()) as Partial<FolderRow>
+    const path = checkFolderPath(String(body.path ?? ''))
+    if (folderRows.some((f) => f.path === path)) throw h.bad('a source already watches that folder')
+    const row: FolderRow = {
+      ...consumeFolder(),
+      id: id(), name: String(body.name || 'Folder').trim(), path, enabled: body.enabled !== false, builtin: false, pathLocked: false,
+      pollSeconds: body.pollSeconds || 5, subdirsAsFolders: !!body.subdirsAsFolders,
+      postAction: body.postAction === 'keep' || body.postAction === 'delete' ? body.postAction : 'move',
+      pattern: body.pattern ?? '', minAgeSeconds: body.minAgeSeconds ?? 5,
+      folderId: body.folderId ?? null, documentTypeId: body.documentTypeId ?? null,
+      tagIds: body.tagIds ?? [], entityIds: body.entityIds ?? [],
+      ownerId: body.ownerId ?? db.session?.id ?? null, spaceId: body.spaceId ?? null,
+      createdAt: now(), updatedAt: now(), lastRun: null, totalImported: 0,
+    }
+    folderRows.push(row)
+    return h.json(row, 201)
+  })
+  route('PATCH', '/sources/folders/:id', async (req, _url, params) => {
+    admin(h)
+    const row = folderRows.find((f) => f.id === params[0])
+    if (!row) throw h.bad('folder not found')
+    const body = (await req.json()) as Partial<FolderRow>
+    if (typeof body.path === 'string' && row.builtin && body.path.replace(/\/+$/, '') !== row.path) {
+      throw h.bad('the consume folder path is set by CRATE_CONSUME_DIR')
+    }
+    if (typeof body.name === 'string' && body.name.trim()) row.name = body.name.trim()
+    if (typeof body.enabled === 'boolean') row.enabled = body.enabled
+    if (!row.builtin && typeof body.path === 'string') row.path = checkFolderPath(body.path)
+    if (typeof body.pollSeconds === 'number') row.pollSeconds = body.pollSeconds
+    if (typeof body.subdirsAsFolders === 'boolean') row.subdirsAsFolders = body.subdirsAsFolders
+    if (body.postAction === 'keep' || body.postAction === 'move' || body.postAction === 'delete') row.postAction = body.postAction
+    if (typeof body.pattern === 'string') row.pattern = body.pattern
+    if (typeof body.minAgeSeconds === 'number') row.minAgeSeconds = body.minAgeSeconds
+    row.updatedAt = now()
+    return h.json(row)
+  })
+  route('DELETE', '/sources/folders/:id', (_req, _url, params) => {
+    admin(h)
+    const row = folderRows.find((f) => f.id === params[0])
+    if (!row) throw h.bad('folder not found')
+    if (row.builtin) throw h.bad('the consume folder is built in and cannot be removed')
+    folderRows.splice(folderRows.indexOf(row), 1)
+    return h.noContent()
+  })
+  route('POST', '/sources/folders/:id/run', (_req, _url, params) => {
+    admin(h)
+    const row = folderRows.find((f) => f.id === params[0])
+    if (!row) throw h.bad('folder not found')
+    const run = {
+      id: id(), sourceType: 'folder', sourceId: row.id, status: 'ok', imported: 1, skipped: 0, failed: 0, message: '',
+      startedAt: now(), finishedAt: now(),
+    }
+    row.lastRun = run
+    row.totalImported += 1
+    return h.json(run)
+  })
 }

@@ -28,6 +28,7 @@ const (
 	SourceUpload      = "upload"
 	SourceEmail       = "email"
 	SourceConsume     = "consume"
+	SourceFolder      = "folder"
 	SourceCloud       = "cloud"
 	SourceWebDAV      = "webdav"
 	SourceFTP         = "ftp"

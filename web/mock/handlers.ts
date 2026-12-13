@@ -15,6 +15,7 @@ import { generateContent, type Kind } from './content'
 import {
   correspondentName,
   db,
+  folderPath,
   folderSubtree,
   liveDocs,
   PALETTE,
@@ -37,11 +38,11 @@ import { registerSourceRoutes } from './sources'
 import { registerCaptureRoutes } from './capture'
 import { registerGraphRoutes } from './graph'
 import { registerAIRoutes } from './ai'
-import { registerSmartRoutes } from './smart'
+import { applyStarterSet, registerSmartRoutes } from './smart'
 import { registerReliabilityRoutes } from './reliability'
 import { registerAccessRoutes } from './access'
 import { registerSSORoutes } from './sso'
-import { applyOrganizeFilters, bulkEntities, fieldSorted, patchOrganize, reviewCount, tryOrganize } from './organize'
+import { OrganizeError, applyOrganizeFilters, bulkEntities, fieldSorted, patchOrganize, resolveEntityRef, reviewCount, setDocumentEntities, tryOrganize } from './organize'
 import { search } from './search'
 import { generateThumbnail } from './thumb'
 
@@ -130,6 +131,49 @@ function refField(body: Record<string, unknown>, key: string, exists: (id: strin
 }
 
 const folderExists = (id: string) => db.folders.some((f) => f.id === id)
+
+function formText(form: FormData, keys: string[]): string {
+  for (const key of keys) {
+    const v = form.get(key)
+    if (typeof v === 'string' && v.trim()) return v.trim()
+  }
+  return ''
+}
+
+function formList(form: FormData, keys: string[]): string[] {
+  const out: string[] = []
+  for (const key of keys) {
+    for (const v of form.getAll(key)) {
+      if (typeof v !== 'string') continue
+      for (const part of v.split(',')) {
+        const s = part.trim()
+        if (s && !out.includes(s)) out.push(s)
+      }
+    }
+  }
+  return out
+}
+
+function resolveNamed(rows: { id: string; name: string }[], ref: string, label: string): string | null {
+  if (!ref) return null
+  if (rows.some((r) => r.id === ref)) return ref
+  const named = rows.filter((r) => r.name.toLowerCase() === ref.toLowerCase())
+  if (named.length === 1) return named[0]!.id
+  if (named.length > 1) throw bad(`${label} "${ref}" matches more than one; pass an id`)
+  throw new HttpError(400, 'invalid_reference', `unknown ${label} "${ref}"`)
+}
+
+function resolveFolder(ref: string): string | null {
+  if (!ref) return null
+  if (folderExists(ref)) return ref
+  const path = ref.startsWith('/') ? ref : `/${ref}`
+  const byPath = db.folders.filter((f) => folderPath(f.id).toLowerCase() === path.toLowerCase())
+  if (byPath.length === 1) return byPath[0]!.id
+  const byName = db.folders.filter((f) => f.name.toLowerCase() === ref.toLowerCase())
+  if (byName.length === 1) return byName[0]!.id
+  if (byName.length > 1) throw bad(`folder "${ref}" matches more than one folder; pass an id or a path`)
+  throw new HttpError(400, 'invalid_reference', `unknown folder "${ref}"`)
+}
 const tagExists = (id: string) => db.tags.some((t) => t.id === id)
 const correspondentExists = (id: string) => db.correspondents.some((c) => c.id === id)
 const documentTypeExists = (id: string) => db.documentTypes.some((t) => t.id === id)
@@ -322,11 +366,25 @@ async function uploadDocuments(req: Request): Promise<Response> {
   }
   const files = form.getAll('file').filter((v): v is File => typeof v !== 'string')
   if (files.length === 0) throw bad('At least one file is required')
-  const folderRaw = form.get('folderId')
-  const folderId = typeof folderRaw === 'string' && folderRaw ? folderRaw : null
-  if (folderId && !folderExists(folderId)) throw bad('folderId references an unknown id')
+  const folderId = resolveFolder(formText(form, ['folderId', 'folder']))
+  const correspondentId = resolveNamed(db.correspondents, formText(form, ['correspondentId', 'correspondent']), 'correspondent')
+  const documentTypeId = resolveNamed(db.documentTypes, formText(form, ['documentTypeId', 'documentType', 'kind']), 'kind')
+  const tagIds = formList(form, ['tagIds', 'tagId', 'tags', 'tag']).map((ref) => {
+    const id = resolveNamed(db.tags, ref, 'tag')
+    if (!id) throw bad('tag is required')
+    return id
+  })
+  const entityIds = formList(form, ['entityIds', 'entityId', 'entities', 'entity']).map(resolveEntityRef)
   const titleRaw = form.get('title')
   const title = typeof titleRaw === 'string' && titleRaw.trim() ? titleRaw.trim() : null
+  const notes = formText(form, ['notes'])
+  const location = formText(form, ['location'])
+  let documentDate: string | null = null
+  const dateRaw = formText(form, ['documentDate'])
+  if (dateRaw) {
+    if (!/^\d{4}-\d{2}-\d{2}/.test(dateRaw)) throw bad('documentDate must be YYYY-MM-DD')
+    documentDate = dateRaw.slice(0, 10)
+  }
 
   const items: UploadedDocument[] = []
   const created: DocRecord[] = []
@@ -352,21 +410,23 @@ async function uploadDocuments(req: Request): Promise<Response> {
       status: 'pending',
       error: null,
       folderId,
-      correspondentId: null,
-      documentTypeId: null,
-      tagIds: [],
+      correspondentId,
+      documentTypeId,
+      tagIds,
       asn: null,
-      documentDate: null,
+      documentDate,
       createdAt: ts,
       updatedAt: ts,
       hasArchive: false,
-      notes: '',
+      notes,
+      location,
       kind: kindFromUpload(file.name, mime),
       content: '',
       deletedAt: null,
       bytes,
     }
     db.docs.push(doc)
+    if (entityIds.length) setDocumentEntities(doc.id, entityIds)
     created.push(doc)
     items.push(toDocument(doc))
   }
@@ -746,6 +806,7 @@ async function setup(req: Request): Promise<Response> {
   db.users.push(user)
   db.session = user
   db.needsSetup = false
+  if (body.starterSet === true) applyStarterSet(true)
   return json(user, 201)
 }
 
@@ -783,6 +844,39 @@ route('POST', '/auth/logout', () => {
   return noContent()
 }, true)
 route('GET', '/auth/me', () => json(db.session))
+route('PATCH', '/auth/me', async (req) => {
+  if (!db.session) throw new HttpError(401, 'unauthorized', 'sign in required')
+  const body = await readJson(req)
+  const next = { ...db.session }
+  if (typeof body.displayName === 'string') {
+    const name = body.displayName.trim()
+    if (!name || name.length > 128) throw bad('display name must be 1-128 characters')
+    next.displayName = name
+  }
+  if (typeof body.email === 'string') {
+    const email = body.email.trim()
+    if (email && !email.includes('@')) throw bad('email address is invalid')
+    if (email && db.users.some((u) => u.id !== next.id && u.email.toLowerCase() === email.toLowerCase())) {
+      throw conflict('that email address is already in use')
+    }
+    next.email = email
+  }
+  if (typeof body.username === 'string' && body.username.trim().toLowerCase() !== next.username.toLowerCase()) {
+    if (typeof body.currentPassword !== 'string' || body.currentPassword.length < 1) {
+      throw new HttpError(401, 'invalid_credentials', 'current password is incorrect')
+    }
+    const username = body.username.trim()
+    if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/.test(username)) throw bad('username must be 1-64 characters: letters, digits, ., _, @ or -')
+    if (db.users.some((u) => u.id !== next.id && u.username.toLowerCase() === username.toLowerCase())) {
+      throw conflict('that username is already in use')
+    }
+    next.username = username
+  }
+  Object.assign(db.session, next)
+  const listed = db.users.find((u) => u.id === next.id)
+  if (listed) Object.assign(listed, { displayName: next.displayName, email: next.email, username: next.username })
+  return json(db.session)
+})
 route('POST', '/auth/password', async (req) => {
   const body = await readJson(req)
   if (typeof body.newPassword !== 'string' || body.newPassword.length < 8) throw bad('password must be at least 8 characters')
@@ -830,7 +924,21 @@ route('PATCH', '/users/:id', async (req, _url, [id]) => {
   const body = await readJson(req)
   const next = { ...user }
   if (typeof body.displayName === 'string') next.displayName = body.displayName.trim() || user.displayName
-  if (typeof body.email === 'string') next.email = body.email.trim()
+  if (typeof body.email === 'string') {
+    const email = body.email.trim()
+    if (email && db.users.some((u) => u.id !== id && u.email.toLowerCase() === email.toLowerCase())) {
+      throw conflict('that email address is already in use')
+    }
+    next.email = email
+  }
+  if (typeof body.username === 'string') {
+    const username = body.username.trim()
+    if (!username) throw bad('username is required')
+    if (db.users.some((u) => u.id !== id && u.username.toLowerCase() === username.toLowerCase())) {
+      throw conflict('that username is already in use')
+    }
+    next.username = username
+  }
   if (body.role === 'admin' || body.role === 'member') next.role = body.role
   if (typeof body.disabled === 'boolean') {
     if (body.disabled && id === db.session?.id) throw bad('you cannot disable your own account')
@@ -986,6 +1094,7 @@ export async function handle(req: Request): Promise<Response> {
     throw new HttpError(404, 'not_found', `No route for ${req.method} ${path}`)
   } catch (e) {
     if (e instanceof HttpError) return errorResponse(e.status, e.code, e.message)
+    if (e instanceof OrganizeError) return errorResponse(e.status, e.code, e.message)
     console.error('[crate-mock]', e)
     return errorResponse(500, 'internal', e instanceof Error ? e.message : String(e))
   }

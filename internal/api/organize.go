@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -223,6 +224,30 @@ func documentFilterFromQuery(q url.Values) (store.DocumentFilter, error) {
 		}
 	}
 	f.Org.Fields = fields
+	return f, nil
+}
+
+// prepareDocumentFilter resolves entity filters. Each value is an id or a
+// case-insensitive name. An unknown name is an error, so a typo does not
+// look like an empty archive.
+func (s *Server) prepareDocumentFilter(ctx context.Context, f store.DocumentFilter) (store.DocumentFilter, error) {
+	if len(f.Org.EntityIDs) == 0 {
+		return f, nil
+	}
+	ids := make([]string, 0, len(f.Org.EntityIDs))
+	seen := map[string]struct{}{}
+	for _, raw := range f.Org.EntityIDs {
+		id, err := s.store.ResolvePersonID(ctx, raw)
+		if err != nil {
+			return f, explainStore(err)
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	f.Org.EntityIDs = ids
 	return f, nil
 }
 
@@ -760,6 +785,9 @@ func (s *Server) listDuplicates(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if f, err = s.prepareDocumentFilter(r.Context(), f); err != nil {
+		return err
+	}
 	f.Org.Duplicates = true
 	docs, next, total, err := s.store.ListDocuments(r.Context(), f)
 	if err != nil {
@@ -856,6 +884,9 @@ func (s *Server) savedViewCount(r *http.Request, query string) (int, error) {
 	}
 	f, err := documentFilterFromQuery(vals)
 	if err != nil {
+		return 0, err
+	}
+	if f, err = s.prepareDocumentFilter(r.Context(), f); err != nil {
 		return 0, err
 	}
 	f.Limit = 1

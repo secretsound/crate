@@ -1,0 +1,40 @@
+{
+  "id": "home",
+  "name": "Common documents",
+  "description": "Kinds and tags a home archive usually needs. Names stay in English because search uses them.",
+  "kinds": [
+    {"name": "Bill", "paper": "unknown"},
+    {"name": "Receipt", "paper": "shred_ok"},
+    {"name": "Invoice", "paper": "unknown"},
+    {"name": "Bank statement", "paper": "unknown"},
+    {"name": "Tax document", "paper": "unknown"},
+    {"name": "Insurance policy", "paper": "unknown"},
+    {"name": "Contract", "paper": "unknown"},
+    {"name": "Letter", "paper": "unknown"},
+    {"name": "Medical record", "sensitivity": "sensitive", "paper": "unknown"},
+    {"name": "ID document", "sensitivity": "sensitive", "paper": "keep_original"},
+    {"name": "Manual", "paper": "unknown"},
+    {"name": "Warranty", "paper": "unknown"},
+    {"name": "Payslip", "paper": "unknown"},
+    {"name": "Mortgage / loan", "paper": "keep_original"},
+    {"name": "Vehicle document", "paper": "unknown"},
+    {"name": "School document", "paper": "unknown"},
+    {"name": "Photo of document", "paper": "unknown"},
+    {"name": "Other", "paper": "unknown"}
+  ],
+  "tags": [
+    {"name": "Important", "color": "#ef4444"},
+    {"name": "To review", "color": "#f97316"},
+    {"name": "Paid", "color": "#22c55e"},
+    {"name": "Unpaid", "color": "#eab308"},
+    {"name": "Tax", "color": "#6366f1"},
+    {"name": "Medical", "color": "#ec4899"},
+    {"name": "Insurance", "color": "#14b8a6"},
+    {"name": "Home", "color": "#0ea5e9"},
+    {"name": "Vehicle", "color": "#84cc16"},
+    {"name": "Work", "color": "#a855f7"},
+    {"name": "Personal", "color": "#3b82f6"},
+    {"name": "Archived", "color": "#64748b"},
+    {"name": "Reference", "color": "#64748b"}
+  ]
+}

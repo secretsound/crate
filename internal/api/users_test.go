@@ -61,3 +61,51 @@ func TestUserAdminAPI(t *testing.T) {
 		t.Fatalf("users = %+v", list.Items)
 	}
 }
+
+func TestProfileEdit(t *testing.T) {
+	e := newTestEnv(t, "sqlite")
+	var admin struct {
+		ID          string `json:"id"`
+		Username    string `json:"username"`
+		DisplayName string `json:"displayName"`
+		Email       string `json:"email"`
+	}
+	e.do("POST", "/setup", map[string]string{"username": "ada", "password": "supersecret", "displayName": "Ada"}, 201, &admin)
+
+	var cara struct {
+		ID string `json:"id"`
+	}
+	e.do("POST", "/users", map[string]string{"username": "cara", "password": "carapassword", "email": "cara@example.com"}, 201, &cara)
+
+	// A member edits their own name and email, and cannot take a username without the password.
+	caraClient := &testEnv{t: t, srv: e.srv, store: e.store, base: e.base}
+	jar, _ := cookiejar.New(nil)
+	caraClient.client = &http.Client{Jar: jar}
+	caraClient.do("POST", "/auth/login", map[string]string{"username": "cara", "password": "carapassword"}, 200, nil)
+	caraClient.do("PATCH", "/auth/me", map[string]string{"displayName": "Cara Lovelace", "email": "ada@example.com"}, 200, nil)
+	var me struct {
+		DisplayName string `json:"displayName"`
+		Email       string `json:"email"`
+		Username    string `json:"username"`
+	}
+	caraClient.do("GET", "/auth/me", nil, 200, &me)
+	if me.DisplayName != "Cara Lovelace" || me.Email != "ada@example.com" || me.Username != "cara" {
+		t.Fatalf("profile = %+v", me)
+	}
+	caraClient.do("PATCH", "/auth/me", map[string]string{"username": "ada"}, 401, nil)
+	caraClient.do("PATCH", "/auth/me", map[string]string{"username": "ada", "currentPassword": "wrong"}, 401, nil)
+	caraClient.do("PATCH", "/auth/me", map[string]string{"username": "ada", "currentPassword": "carapassword"}, 409, nil)
+	caraClient.do("PATCH", "/auth/me", map[string]string{"username": "countess", "currentPassword": "carapassword"}, 200, &me)
+	if me.Username != "countess" {
+		t.Fatalf("username = %q", me.Username)
+	}
+	caraClient.do("POST", "/auth/login", map[string]string{"username": "countess", "password": "carapassword"}, 200, nil)
+
+	// An admin edits someone else's name, email and username. A duplicate email is refused.
+	e.do("PATCH", "/users/"+cara.ID, map[string]string{"displayName": "Countess", "email": "ada@example.com", "username": "countess"}, 200, nil)
+	e.do("PATCH", "/users/"+admin.ID, map[string]string{"email": "ada@example.com"}, 409, nil)
+	e.do("PATCH", "/users/"+admin.ID, map[string]string{"email": "admin@example.com", "displayName": "Ada Lovelace"}, 200, &admin)
+	if admin.DisplayName != "Ada Lovelace" || admin.Email != "admin@example.com" {
+		t.Fatalf("admin = %+v", admin)
+	}
+}

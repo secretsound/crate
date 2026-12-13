@@ -330,7 +330,7 @@ func (s *Server) setTaxonomySpace(w http.ResponseWriter, r *http.Request) error 
 
 // --- who owns what an ingest source imports ---
 
-var sourceKinds = map[string]string{"email": "email_accounts", "cloud": "cloud_sources", "request": "file_requests"}
+var sourceKinds = map[string]string{"email": "email_accounts", "cloud": "cloud_sources", "request": "file_requests", "folder": "folder_sources"}
 
 type sourceAccessBody struct {
 	OwnerID *string `json:"ownerId"`

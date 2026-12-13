@@ -15,6 +15,7 @@ import (
 	"github.com/crate-docs/crate/internal/ingest/credential"
 	"github.com/crate-docs/crate/internal/ingest/email"
 	"github.com/crate-docs/crate/internal/ingest/filerequest"
+	"github.com/crate-docs/crate/internal/ingest/folder"
 	"github.com/crate-docs/crate/internal/ingest/ftp"
 	"github.com/crate-docs/crate/internal/ingest/runs"
 	"github.com/crate-docs/crate/internal/ingest/scanner"
@@ -32,6 +33,7 @@ type Sources struct {
 	FTP      *ftp.Server
 	Barcode  *barcode.Processor
 	WebDAV   *webdav.Handler
+	Folders  *folder.Manager
 	// Capture: network scanners, Telegram bot, cover sheets and retention.
 	Scanner   *scanner.Service
 	Telegram  *telegram.Service
@@ -52,6 +54,7 @@ func (s *Server) mountSourceRoutes(r chi.Router) {
 		r.Patch("/sources/settings", s.handle(s.patchSourceSettings))
 		s.emailRoutes(r)
 		s.cloudRoutes(r)
+		s.folderRoutes(r)
 		s.fileRequestRoutes(r)
 		s.scannerAdminRoutes(r)
 		s.telegramRoutes(r)
@@ -129,6 +132,19 @@ func (s *Server) sourcesStatus(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	out["fileRequests"] = map[string]int{"active": active}
+	if s.sources.Folders != nil {
+		list, err := s.sources.Folders.List(ctx)
+		if err != nil {
+			return err
+		}
+		enabledN := 0
+		for _, src := range list {
+			if src.Enabled {
+				enabledN++
+			}
+		}
+		out["folders"] = map[string]int{"sources": len(list), "enabled": enabledN}
+	}
 	enabled := true
 	if s.sources.Barcode != nil {
 		enabled = s.sources.Barcode.Enabled(ctx)

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -124,10 +125,11 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id, hash string) error {
 	return err
 }
 
-// UserPatch holds the admin-editable user attributes; nil fields are left unchanged.
+// UserPatch holds the editable user attributes; nil fields are left unchanged.
 type UserPatch struct {
 	DisplayName *string
 	Email       *string
+	Username    *string
 	Role        *Role
 	// FamilyRole sets owner, adult, teen or guest and keeps Role in sync.
 	FamilyRole *access.Role
@@ -147,8 +149,31 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (*User, 
 		if p.DisplayName != nil {
 			u.DisplayName = *p.DisplayName
 		}
+		if p.Username != nil {
+			next := strings.TrimSpace(*p.Username)
+			if !strings.EqualFold(next, u.Username) {
+				other, err := scanUser(r.queryRow(ctx, `SELECT `+userCols+` FROM users WHERE lower(username) = ?`, strings.ToLower(next)))
+				if err == nil && other.ID != id {
+					return fmt.Errorf("%w: username", ErrConflict)
+				}
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					return err
+				}
+			}
+			u.Username = next
+		}
 		if p.Email != nil {
-			u.Email = *p.Email
+			email := strings.TrimSpace(*p.Email)
+			if email != "" && !strings.EqualFold(email, u.Email) {
+				var n int
+				if err := r.queryRow(ctx, `SELECT COUNT(*) FROM users WHERE lower(email) = ? AND id <> ?`, strings.ToLower(email), id).Scan(&n); err != nil {
+					return err
+				}
+				if n > 0 {
+					return fmt.Errorf("%w: email", ErrConflict)
+				}
+			}
+			u.Email = email
 		}
 		switch {
 		case p.FamilyRole != nil:
@@ -175,8 +200,8 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (*User, 
 				return fmt.Errorf("%w: last admin", ErrConflict)
 			}
 		}
-		if _, err := r.exec(ctx, `UPDATE users SET display_name = ?, email = ?, role = ?, family_role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
-			u.DisplayName, u.Email, string(u.Role), string(u.FamilyRole), u.Disabled, tsFor(r.d, now()), id); err != nil {
+		if _, err := r.exec(ctx, `UPDATE users SET username = ?, display_name = ?, email = ?, role = ?, family_role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
+			u.Username, u.DisplayName, u.Email, string(u.Role), string(u.FamilyRole), u.Disabled, tsFor(r.d, now()), id); err != nil {
 			return mapErr(err)
 		}
 		out = u

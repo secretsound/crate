@@ -241,6 +241,31 @@ function flag(q: URLSearchParams, key: string) {
   return v === 'true' || v === '1'
 }
 
+export class OrganizeError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'OrganizeError'
+  }
+}
+
+/** Id or case-insensitive name. An unknown name is an error, not an empty list. */
+export function resolveEntityRef(ref: string): string {
+  const people = useState().people
+  if (people.some((p) => p.id === ref)) return ref
+  const named = people.filter((p) => p.name.toLowerCase() === ref.toLowerCase())
+  const match = named[0]
+  if (named.length === 1 && match) return match.id
+  throw new OrganizeError(400, 'invalid_reference', `unknown entity "${ref}"`)
+}
+
+export function setDocumentEntities(docId: string, ids: string[]) {
+  useState().peopleOf[docId] = [...new Set(ids)]
+}
+
 export function applyOrganizeFilters(docs: DocRecord[], q: URLSearchParams): DocRecord[] {
   const s = useState()
   let out = docs
@@ -248,6 +273,7 @@ export function applyOrganizeFilters(docs: DocRecord[], q: URLSearchParams): Doc
     .flatMap((v) => v.split(','))
     .map((v) => v.trim())
     .filter(Boolean)
+    .map(resolveEntityRef)
   for (const id of entities) out = out.filter((d) => (s.peopleOf[d.id] ?? []).includes(id))
   const from = q.get('dateFrom') || q.get('after')
   const until = q.get('dateTo') || q.get('before')
@@ -690,7 +716,12 @@ function present(d: DocRecord): Document {
 
 function countQuery(query: string) {
   const q = new URLSearchParams(query.replace(/^\?/, ''))
-  return applyOrganizeFilters(liveDocs(), q).length
+  try {
+    return applyOrganizeFilters(liveDocs(), q).length
+  } catch (err) {
+    if (err instanceof OrganizeError) return 0
+    throw err
+  }
 }
 
 const ENTITY_TYPES: EntityType[] = ['person', 'pet', 'vehicle', 'property', 'organization', 'other']

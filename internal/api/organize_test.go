@@ -101,11 +101,63 @@ func organizeAPI(t *testing.T, e *testEnv) {
 		"entity=" + car.ID + "," + cat.ID:           1,
 		"entity=" + car.ID + "&entity=" + person.ID: 1,
 		"person=" + cat.ID:                          1,
+		"entity=golf":                               2,
+		"entity=MISO":                               1,
 	} {
 		e.do("GET", "/documents?"+q, nil, 200, &listed)
 		if listed.Total != want {
 			t.Fatalf("%s: total %d, want %d", q, listed.Total, want)
 		}
+	}
+	var missing errResp
+	e.do("GET", "/documents?entity=Nope", nil, 400, &missing)
+	if missing.Error.Code != "invalid_reference" {
+		t.Fatalf("unknown entity: %+v", missing)
+	}
+
+	var taxes, home store.Folder
+	e.do("POST", "/folders", map[string]any{"name": "Taxes"}, 201, &taxes)
+	e.do("POST", "/folders", map[string]any{"name": "2025", "parentId": taxes.ID}, 201, &taxes)
+	e.do("POST", "/folders", map[string]any{"name": "Home"}, 201, &home)
+	e.do("POST", "/folders", map[string]any{"name": "2025", "parentId": home.ID}, 201, nil)
+	var taxTag store.Tag
+	e.do("POST", "/tags", map[string]string{"name": "Tax"}, 201, &taxTag)
+	var acme, receiptKind store.NamedEntity
+	e.do("POST", "/correspondents", map[string]string{"name": "ACME"}, 201, &acme)
+	e.do("POST", "/document-types", map[string]string{"name": "Receipt"}, 201, &receiptKind)
+	var before docList
+	e.do("GET", "/documents?limit=1", nil, 200, &before)
+	e.do("POST", "/documents", newUpload(map[string][]byte{"nope.txt": []byte("not filed")}, map[string]string{"entities": "Nobody"}), 400, nil)
+	e.do("POST", "/documents", newUpload(map[string][]byte{"ambig.txt": []byte("two folders")}, map[string]string{"folder": "2025"}), 400, nil)
+	var after docList
+	e.do("GET", "/documents?limit=1", nil, 200, &after)
+	if after.Total != before.Total {
+		t.Fatalf("rejected upload changed total %d -> %d", before.Total, after.Total)
+	}
+	yearID := taxes.ID
+	var filed struct {
+		Items []store.Document `json:"items"`
+	}
+	e.do("POST", "/documents", newUpload(map[string][]byte{"bill.txt": []byte("electric bill for golf")}, map[string]string{
+		"title": "Electric bill", "folder": "Taxes/2025", "tags": "tax", "entities": "Golf,Miso",
+		"correspondent": "acme", "documentType": "receipt", "documentDate": "2026-01-15",
+		"notes": "filed on the way in", "location": "Box 3",
+	}), 201, &filed)
+	if len(filed.Items) != 1 {
+		t.Fatalf("filed %d", len(filed.Items))
+	}
+	doc := filed.Items[0]
+	if doc.Title != "Electric bill" || doc.FolderID == nil || *doc.FolderID != yearID ||
+		doc.CorrespondentID == nil || *doc.CorrespondentID != acme.ID ||
+		doc.DocumentTypeID == nil || *doc.DocumentTypeID != receiptKind.ID ||
+		doc.DocumentDate == nil || *doc.DocumentDate != "2026-01-15" ||
+		doc.Notes != "filed on the way in" || doc.Location != "Box 3" ||
+		len(doc.TagIDs) != 1 || doc.TagIDs[0] != taxTag.ID || len(doc.EntityIDs) != 2 {
+		t.Fatalf("upload metadata = %+v", doc)
+	}
+	e.do("PATCH", "/documents/"+doc.ID, map[string]any{"entityIds": []string{"sam"}, "folderId": "Home"}, 200, &got)
+	if got.FolderID == nil || *got.FolderID != home.ID || len(got.EntityIDs) != 1 || got.EntityIDs[0] != person.ID {
+		t.Fatalf("patched by name = folder %v entities %v", got.FolderID, got.EntityIDs)
 	}
 	var ents struct {
 		Items []store.Entity `json:"items"`

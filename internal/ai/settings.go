@@ -760,9 +760,11 @@ func (s *Service) TestRole(ctx context.Context, role string, override *Role) (Te
 		res.Dims = len(vecs[0])
 	} else {
 		out, err := p.Complete(ctx, Completion{
-			System:    "Reply with the single word ok.",
-			Messages:  []Message{{Role: "user", Content: "ping"}},
-			MaxTokens: 16,
+			System:   "Reply with the single word ok.",
+			Messages: []Message{{Role: "user", Content: "ping"}},
+			// Reasoning models spend the first tokens thinking. A tiny limit
+			// comes back with an empty answer even though the server was reached.
+			MaxTokens: 512,
 		})
 		if err != nil {
 			return res, err

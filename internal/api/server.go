@@ -182,6 +182,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 
 		r.Post("/auth/logout", s.handle(s.logout))
 		r.Get("/auth/me", s.handle(s.me))
+		r.Patch("/auth/me", s.handle(s.patchMe))
 		r.Post("/auth/password", s.handle(s.changePassword))
 		r.Get("/auth/tokens", s.handle(s.listTokens))
 		r.Post("/auth/tokens", s.handle(s.createToken))

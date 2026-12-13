@@ -438,6 +438,9 @@
     "makeMember": "Make member",
     "disable": "Disable sign-in",
     "enable": "Enable sign-in",
+    "editProfile": "Edit profile…",
+    "editProfileTitle": "Edit {name}",
+    "editProfileBody": "Name, sign-in name and email. They use the new sign-in name the next time they sign in.",
     "resetPassword": "Reset password…",
     "resetPasswordTitle": "Reset password for {name}",
     "resetPasswordBody": "They will be signed out everywhere and must use the new password.",
@@ -828,7 +831,9 @@
     "doneTitle": "You’re all set",
     "doneBody": "Your archive is ready. Upload your first document to see Crate in action.",
     "openCrate": "Open Crate",
-    "step": "Step {current} of {total}"
+    "step": "Step {current} of {total}",
+    "starterSet": "Start with common document kinds and tags",
+    "starterSetHint": "Bills, receipts, tax, insurance and the tags that go with them. You can rename or delete any of them later."
   },
   "tags": {
     "title": "Tags",
@@ -855,7 +860,13 @@
     "documentTypesEmptyTitle": "No kinds yet",
     "documentTypesEmptyBody": "Kinds like “Invoice” or “Payslip” make documents easier to sort.",
     "namePlaceholder": "Name",
-    "filter": "Filter…"
+    "filter": "Filter…",
+    "starter": {
+      "add": "Add the starter set",
+      "added": "Added {n} kinds and tags",
+      "none": "Those kinds and tags are already in the archive",
+      "failed": "Could not add the starter set"
+    }
   },
   "trash": {
     "title": "Trash",
@@ -882,7 +893,16 @@
       "orange": "Orange"
     },
     "account": "Account",
-    "accountBody": "The account you’re signed in with.",
+    "accountBody": "Your name, sign-in name and email. The role is set by an administrator.",
+    "profile": {
+      "name": "Name",
+      "username": "Sign-in name",
+      "email": "Email",
+      "passwordHint": "Changing your sign-in name needs your current password.",
+      "passwordRequired": "Enter your current password to change your sign-in name.",
+      "incomplete": "Enter a name and a sign-in name.",
+      "saved": "Profile saved"
+    },
     "role": "Role",
     "roles": {
       "admin": "Administrator",
@@ -1506,7 +1526,8 @@
       "cloud": "Cloud",
       "scanners": "Scanners",
       "chat": "Chat bot",
-      "requests": "Upload links"
+      "requests": "Upload links",
+      "folders": "Local folders"
     },
     "email": {
       "intro": "Crate signs in over IMAP and imports matching messages. iCloud here is iCloud Mail, not iCloud Drive.",
@@ -1622,6 +1643,41 @@
       "another": "Send more",
       "tooBig": "{name} is larger than {mb} MB.",
       "remaining": "{count} file still accepted | {count} files still accepted"
+    },
+    "folders": {
+      "intro": "Crate watches folders on this computer and imports new files. Inside a container the path is the mounted volume, such as /mnt/scans or /data/scans.",
+      "mount": "Mount the host folder into the container, then add the path inside the container. For example: podman run -v /mnt/nas/scans:/mnt/scans:Z (docker accepts the same -v flag). Then add /mnt/scans as a source.",
+      "add": "Add folder",
+      "edit": "Edit folder",
+      "name": "Name",
+      "path": "Path",
+      "pathPlaceholder": "/mnt/scans",
+      "check": "Check folder",
+      "checked": "This folder is ready.",
+      "enabled": "Watch this folder",
+      "poll": "Check every (seconds)",
+      "subdirs": "Import subfolders as Crate folders",
+      "postAction": "After a file is imported",
+      "postKeep": "Leave it in place",
+      "postMove": "Move it to a processed folder",
+      "postDelete": "Delete it",
+      "pattern": "File pattern",
+      "patternHint": "Optional glob, such as *.pdf. Leave empty for the usual document types.",
+      "minAge": "Minimum age (seconds)",
+      "minAgeHint": "Wait this long so a file that is still being copied is not grabbed.",
+      "run": "Run now",
+      "empty": "No local folders yet",
+      "emptyBody": "Add a folder Crate can read. Mount it into the container first if Crate runs in one.",
+      "builtin": "Built in",
+      "builtinHint": "This is the consume folder from CRATE_CONSUME_DIR. You can turn it off here. The path is set in the server configuration.",
+      "lastRun": "Last check",
+      "imported": "{count} imported",
+      "never": "Not checked yet",
+      "saved": "Folder saved",
+      "removed": "Folder removed",
+      "ran": "Checked. {imported} new documents.",
+      "failed": "That folder could not be checked",
+      "dest": "Where files land"
     }
   },
   "views": {

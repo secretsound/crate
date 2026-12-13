@@ -108,6 +108,7 @@ function showDocs(item: Item) {
 <template>
   <div class="mx-auto w-full max-w-3xl px-4 py-6 md:px-8 md:py-8">
     <PageHeader :title="title" :subtitle="subtitle">
+      <slot name="actions" />
       <Button @click="openCreate"><Plus /> {{ newLabel }}</Button>
     </PageHeader>
 
