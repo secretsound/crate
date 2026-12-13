@@ -106,6 +106,7 @@ export const documents = {
   update: (id: ID, patch: DocumentPatch) => http.patch<Document>(`/documents/${enc(id)}`, patch),
   remove: (id: ID) => http.delete(`/documents/${enc(id)}`),
   restore: (id: ID) => http.post<Document>(`/documents/${enc(id)}/restore`),
+  reprocess: (id: ID) => http.post<Document>(`/documents/${enc(id)}/reprocess`),
   bulk: (body: BulkRequest) => http.post<{ updated: number }>('/documents/bulk', body),
   content: (id: ID) => http.get<{ text: string }>(`/documents/${enc(id)}/content`),
   trash: () => http.get<Items<Document>>('/trash'),
@@ -215,6 +216,7 @@ export const jobs = {
   list: (query?: { status?: string; type?: string; documentId?: ID; limit?: number; offset?: number }) =>
     http.get<{ items: JobInfo[]; total: number }>('/jobs', { query }),
   retry: (id: ID) => http.post<JobInfo>(`/jobs/${enc(id)}/retry`),
+  recover: () => http.post<{ requeued: number }>('/jobs/recover'),
   remove: (id: ID) => http.delete(`/jobs/${enc(id)}`),
   setPriority: (id: ID, priority: number) => http.patch<JobInfo>(`/jobs/${enc(id)}`, { priority }),
 }

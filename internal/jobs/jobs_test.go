@@ -94,3 +94,93 @@ func TestQueueRetries(t *testing.T) {
 		})
 	}
 }
+
+func TestQueueRequeuesStalledJob(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, "sqlite://"+filepath.Join(t.TempDir(), "stall.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	q := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
+	q.poll = 5 * time.Millisecond
+	q.SetStall([]string{"t"}, 40*time.Millisecond)
+	var calls atomic.Int32
+	started := make(chan string, 1)
+	done := make(chan struct{})
+	q.Register("t", func(ctx context.Context, j *store.Job) error {
+		n := calls.Add(1)
+		if n == 1 {
+			started <- j.ID
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		close(done)
+		return nil
+	})
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go q.Run(runCtx)
+	if _, err := q.Enqueue(ctx, "t", nil, map[string]int{"n": 1}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out")
+	}
+	if calls.Load() < 2 {
+		t.Fatalf("calls = %d", calls.Load())
+	}
+}
+
+func TestQueueCancelRestartsJob(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, "sqlite://"+filepath.Join(t.TempDir(), "cancel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	q := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
+	q.poll = 5 * time.Millisecond
+	q.SetStall([]string{"t"}, time.Hour)
+	started := make(chan string, 1)
+	done := make(chan struct{})
+	var calls atomic.Int32
+	q.Register("t", func(ctx context.Context, j *store.Job) error {
+		n := calls.Add(1)
+		if n == 1 {
+			started <- j.ID
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		close(done)
+		return nil
+	})
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go q.Run(runCtx)
+	if _, err := q.Enqueue(ctx, "t", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	select {
+	case id = <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("job did not start")
+	}
+	if !q.InFlight(id) || !q.Cancel(id) {
+		t.Fatal("cancel did not reach the running job")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("job did not restart")
+	}
+}

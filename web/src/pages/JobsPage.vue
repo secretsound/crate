@@ -15,6 +15,7 @@ import { ListTodo } from '@lucide/vue'
 
 const { t, locale } = useI18n()
 const status = ref('')
+const checking = ref(false)
 const jobs = useQuery({
   queryKey: computed(() => [...qk.jobs, status.value]),
   queryFn: () => api.jobs.list({ status: status.value || undefined, limit: 100 }),
@@ -22,6 +23,21 @@ const jobs = useQuery({
 
 async function refresh() {
   await queryClient.invalidateQueries({ queryKey: qk.jobs })
+}
+
+async function checkStuck() {
+  checking.value = true
+  try {
+    const res = await api.jobs.recover()
+    notify(t('jobs.requeued', { count: res.requeued }, res.requeued))
+    await refresh()
+    await queryClient.invalidateQueries({ queryKey: qk.documents })
+    await queryClient.invalidateQueries({ queryKey: qk.stats })
+  } catch (err) {
+    notifyError(t('toasts.updateFailed'), err)
+  } finally {
+    checking.value = false
+  }
 }
 
 async function retry(id: string) {
@@ -59,6 +75,7 @@ async function priority(id: string, raw: string) {
 <template>
   <div class="mx-auto w-full max-w-5xl px-4 py-6 md:px-8">
     <PageHeader :title="t('jobs.title')" :subtitle="t('jobs.subtitle')">
+      <Button variant="outline" :loading="checking" data-testid="check-stuck" @click="checkStuck">{{ t('jobs.checkStuck') }}</Button>
       <select v-model="status" class="h-9 rounded-lg border border-input bg-background px-2 text-sm" :aria-label="t('jobs.status')">
         <option value="">{{ t('jobs.anyStatus') }}</option>
         <option value="failed">{{ t('jobs.failed') }}</option>

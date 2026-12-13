@@ -117,7 +117,7 @@ const params = computed<DocumentListParams>(() => {
   if (entityParam.value.length) p.entity = entityParam.value
   if (after.value) p.dateFrom = after.value
   if (before.value) p.dateTo = before.value
-  if (toParam.value) p.toCorrespondentId = toParam.value
+  if (toParam.value) p.toEntityId = toParam.value
   if (placeParam.value) p.location = placeParam.value
   if (['shred_ok', 'keep_original', 'unknown'].includes(paperParam.value ?? '')) p.paper = paperParam.value as PaperStatus
   if (reviewParam.value === 'true' || reviewParam.value === '1') p.needsReview = true
@@ -211,7 +211,10 @@ const activeFilters = computed(() => {
   if (placeParam.value) out.push({ key: 'location', label: `${t('capture.location.label')}: ${placeParam.value}`, clear: () => (placeParam.value = undefined) })
   if (paperParam.value && ['shred_ok', 'keep_original', 'unknown'].includes(paperParam.value))
     out.push({ key: 'paper', label: t(`capture.paper.${paperParam.value}`), clear: () => (paperParam.value = undefined) })
-  if (toParam.value) out.push({ key: 'to', label: `${t('terms.to')}: ${toParam.value}`, clear: () => (toParam.value = undefined) })
+  if (toParam.value) {
+    const name = (entities.data.value ?? []).find((e) => e.id === toParam.value)?.name ?? '…'
+    out.push({ key: 'to', label: `${t('terms.to')}: ${name}`, clear: () => (toParam.value = undefined) })
+  }
   if (location.value !== 'folder' && folderQuery.value) {
     const name = (folders.data.value ?? []).find((f) => f.id === folderQuery.value)?.name ?? '…'
     out.push({ key: 'folder', label: `${t('terms.folder')}: ${name}`, clear: () => (folderQuery.value = undefined) })

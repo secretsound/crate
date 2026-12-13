@@ -34,6 +34,14 @@ type SearchParams struct {
 type SearchHit struct {
 	Document *Document `json:"document"`
 	Snippet  string    `json:"snippet"`
+	// Score is the cosine similarity of the best matching passage for a
+	// semantic or hybrid hit. Keyword hits leave it at 0.
+	Score float64 `json:"score,omitempty"`
+	// Page is the 1-based page of that passage.
+	Page *int `json:"page,omitempty"`
+	// Excerpt is the raw passage Score refers to. Snippet stays the short
+	// HTML excerpt rendered in the web UI.
+	Excerpt string `json:"excerpt,omitempty"`
 }
 
 func cleanIndexText(s string) string {
@@ -76,8 +84,9 @@ func (s *Store) searchFilters(ctx context.Context, p SearchParams) *where {
 			WHERE dt.document_id = d.id AND lower(t.name) = lower(?))`, t)
 	}
 	for _, e := range q.Entities {
-		w.add(`EXISTS (SELECT 1 FROM document_people dp JOIN people p ON p.id = dp.person_id
-			WHERE dp.document_id = d.id AND lower(p.name) = lower(?))`, e)
+		w.add(`(EXISTS (SELECT 1 FROM document_people dp JOIN people p ON p.id = dp.person_id
+			WHERE dp.document_id = d.id AND lower(p.name) = lower(?))
+			OR EXISTS (SELECT 1 FROM people p WHERE p.id = d.to_entity_id AND lower(p.name) = lower(?)))`, e, e)
 	}
 	if q.From != "" {
 		w.add("d.correspondent_id IN (SELECT id FROM correspondents WHERE lower(name) = lower(?))", q.From)

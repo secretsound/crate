@@ -249,9 +249,23 @@ func mergeHits(ids []string, lists ...[]store.SearchHit) []store.SearchHit {
 			if h.Document == nil {
 				continue
 			}
-			if _, ok := byID[h.Document.ID]; !ok {
+			cur, ok := byID[h.Document.ID]
+			if !ok {
 				byID[h.Document.ID] = h
+				continue
 			}
+			// Keyword hits are listed first and keep their highlighted snippet.
+			// The vector hit contributes the passage that the score refers to.
+			if cur.Score == 0 && h.Score > 0 {
+				cur.Score = h.Score
+			}
+			if cur.Page == nil && h.Page != nil {
+				cur.Page = h.Page
+			}
+			if cur.Excerpt == "" && h.Excerpt != "" {
+				cur.Excerpt = h.Excerpt
+			}
+			byID[h.Document.ID] = cur
 		}
 	}
 	out := make([]store.SearchHit, 0, len(ids))
@@ -331,8 +345,12 @@ func (s *Service) semanticHits(ctx context.Context, raw, folderID, tagID string,
 		if tagID != "" && !contains(d.TagIDs, tagID) {
 			continue
 		}
-		snip := html.EscapeString(clip(best[id].Content, 240))
-		hits = append(hits, store.SearchHit{Document: d, Snippet: snip})
+		chunk := best[id]
+		excerpt := clip(chunk.Content, 800)
+		snip := html.EscapeString(clip(excerpt, 240))
+		hits = append(hits, store.SearchHit{
+			Document: d, Snippet: snip, Excerpt: excerpt, Score: chunk.Score, Page: chunk.Page,
+		})
 		if len(hits) >= limit {
 			break
 		}

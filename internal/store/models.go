@@ -107,9 +107,13 @@ type Document struct {
 	// document done in the inbox review queue.
 	NeedsReview bool `json:"needsReview"`
 	// ExcludeFromAI skips suggestions, embeddings, and chat context.
-	ExcludeFromAI     bool     `json:"excludeFromAi"`
-	ToCorrespondentID *string  `json:"toCorrespondentId"`
-	PersonIDs         []string `json:"personIds"`
+	ExcludeFromAI bool `json:"excludeFromAi"`
+	// ToCorrespondentID is the legacy addressee, which was chosen from senders.
+	// New values are stored in ToEntityID.
+	ToCorrespondentID *string `json:"toCorrespondentId,omitempty"`
+	// ToEntityID is who the document is addressed to.
+	ToEntityID *string  `json:"toEntityId"`
+	PersonIDs  []string `json:"personIds"`
 	// EntityIDs mirrors PersonIDs under the entity name.
 	EntityIDs           []string `json:"entityIds"`
 	PossibleDuplicateOf *string  `json:"possibleDuplicateOf"`

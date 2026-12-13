@@ -967,6 +967,14 @@ route('DELETE', '/documents/:id', (_req, _url, [id]) => {
   trashDoc(getDoc(id ?? ''))
   return noContent()
 })
+route('POST', '/documents/:id/reprocess', (_req, _url, [id]) => {
+  const d = getDoc(id ?? '')
+  d.status = 'pending'
+  d.error = null
+  touch(d)
+  emitDocument('updated', d.id)
+  return json(toDocument(d), 202)
+})
 route('POST', '/documents/:id/restore', (_req, _url, [id]) => {
   const d = db.docs.find((x) => x.id === id && x.deletedAt)
   if (!d) throw notFound('Trashed document')

@@ -58,9 +58,8 @@ async function remove(id: ID) {
 </script>
 
 <template>
-  <section class="flex flex-col gap-2">
-    <h2 class="text-xs font-medium text-muted-foreground">{{ t('relations.title') }}</h2>
-    <p v-if="!relations.data.value?.length" class="text-[13px] text-subtle-foreground">{{ t('relations.empty') }}</p>
+  <section class="flex flex-col gap-3">
+    <p v-if="!relations.data.value?.length" class="text-sm text-muted-foreground">{{ t('relations.empty') }}</p>
     <ul v-else class="flex flex-col gap-1">
       <li v-for="rel in relations.data.value" :key="rel.id" class="flex items-center gap-2 text-[13px]">
         <span class="shrink-0 text-muted-foreground">{{ t(labels[rel.type]) }}</span>

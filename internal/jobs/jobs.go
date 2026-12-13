@@ -32,14 +32,18 @@ func Permanent(err error) error { return permanentError{err} }
 
 // Queue dispatches jobs to registered handlers.
 type Queue struct {
-	store     *store.Store
-	log       *slog.Logger
-	workers   int
-	handlers  map[string]Handler
-	onFailure FailureHook
-	wake      chan struct{}
-	poll      time.Duration
-	backoff   func(attempt int) time.Duration
+	store      *store.Store
+	log        *slog.Logger
+	workers    int
+	handlers   map[string]Handler
+	onFailure  FailureHook
+	wake       chan struct{}
+	poll       time.Duration
+	backoff    func(attempt int) time.Duration
+	stall      time.Duration
+	stallTypes map[string]bool
+	mu         sync.Mutex
+	inflight   map[string]context.CancelFunc
 }
 
 func New(s *store.Store, log *slog.Logger, workers int) *Queue {
@@ -47,16 +51,62 @@ func New(s *store.Store, log *slog.Logger, workers int) *Queue {
 		workers = 1
 	}
 	return &Queue{
-		store:    s,
-		log:      log,
-		workers:  workers,
-		handlers: map[string]Handler{},
-		wake:     make(chan struct{}, 1),
-		poll:     2 * time.Second,
+		store:      s,
+		log:        log,
+		workers:    workers,
+		handlers:   map[string]Handler{},
+		wake:       make(chan struct{}, 1),
+		poll:       2 * time.Second,
+		inflight:   map[string]context.CancelFunc{},
+		stallTypes: map[string]bool{},
 		backoff: func(attempt int) time.Duration {
 			return time.Duration(attempt*attempt) * 15 * time.Second
 		},
 	}
+}
+
+// SetStall limits how long a job of one of the named types may run. When the
+// limit is hit the job is returned to the queue without using an attempt.
+// Call before Run.
+func (q *Queue) SetStall(types []string, d time.Duration) {
+	q.stall = d
+	q.stallTypes = map[string]bool{}
+	for _, t := range types {
+		q.stallTypes[t] = true
+	}
+}
+
+// InFlight reports whether this process is currently running the job.
+func (q *Queue) InFlight(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	_, ok := q.inflight[id]
+	return ok
+}
+
+// Cancel asks the worker running id to stop. It reports whether this process
+// was running the job.
+func (q *Queue) Cancel(id string) bool {
+	q.mu.Lock()
+	cancel := q.inflight[id]
+	q.mu.Unlock()
+	if cancel == nil {
+		return false
+	}
+	cancel()
+	return true
+}
+
+func (q *Queue) track(id string, cancel context.CancelFunc) {
+	q.mu.Lock()
+	q.inflight[id] = cancel
+	q.mu.Unlock()
+}
+
+func (q *Queue) untrack(id string) {
+	q.mu.Lock()
+	delete(q.inflight, id)
+	q.mu.Unlock()
 }
 
 // Register sets the handler for a job type. Call before Run.
@@ -149,8 +199,13 @@ func (q *Queue) execute(ctx context.Context, log *slog.Logger, job *store.Job) {
 		_ = q.store.FailJob(context.Background(), job.ID, "no handler for job type "+job.Type)
 		return
 	}
+	jobCtx, cancel := q.jobContext(ctx, job)
+	defer func() {
+		q.untrack(job.ID)
+		cancel()
+	}()
 	start := time.Now()
-	err := runSafely(ctx, h, job)
+	err := runSafely(jobCtx, h, job)
 	bg := context.WithoutCancel(ctx)
 	if err == nil {
 		if err := q.store.CompleteJob(bg, job.ID); err != nil {
@@ -161,6 +216,11 @@ func (q *Queue) execute(ctx context.Context, log *slog.Logger, job *store.Job) {
 	}
 	if ctx.Err() != nil {
 		log.Info("job interrupted by shutdown; requeueing")
+		_ = q.store.ReleaseJob(bg, job.ID)
+		return
+	}
+	if jobCtx.Err() != nil {
+		log.Warn("job interrupted; requeueing", "err", err)
 		_ = q.store.ReleaseJob(bg, job.ID)
 		return
 	}
@@ -177,6 +237,17 @@ func (q *Queue) execute(ctx context.Context, log *slog.Logger, job *store.Job) {
 	if q.onFailure != nil {
 		q.onFailure(bg, job, err, final)
 	}
+}
+
+// jobContext applies the stall limit for selected job types and records the
+// cancel function so a manual retry can stop the run.
+func (q *Queue) jobContext(parent context.Context, job *store.Job) (context.Context, context.CancelFunc) {
+	if q.stall <= 0 || !q.stallTypes[job.Type] {
+		return parent, func() {}
+	}
+	ctx, cancel := context.WithTimeout(parent, q.stall)
+	q.track(job.ID, cancel)
+	return ctx, cancel
 }
 
 func runSafely(ctx context.Context, h Handler, job *store.Job) (err error) {

@@ -20,6 +20,7 @@ import (
 	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/ingest"
+	"github.com/crate-docs/crate/internal/ingest/barcode"
 	"github.com/crate-docs/crate/internal/jobs"
 	"github.com/crate-docs/crate/internal/obs"
 	"github.com/crate-docs/crate/internal/pipeline"
@@ -76,6 +77,7 @@ func serveCmd() error {
 
 	broker := events.NewBroker()
 	queue := jobs.New(st, log.With("component", "jobs"), cfg.Workers)
+	queue.SetStall([]string{pipeline.JobType, barcode.JobType}, pipeline.ProcessStall)
 	var pdfPasswords func(context.Context) []string
 	proc := pipeline.New(st, files, broker, tools, log.With("component", "pipeline"), pipeline.Options{
 		TmpDir: tmpDir, OCRLanguages: cfg.OCRLanguages, LowResource: cfg.LowResource,
@@ -159,6 +161,11 @@ func serveCmd() error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		watchStuckDocuments(bgCtx, st, queue, log.With("component", "jobs"))
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		smart.NewGapService(st, broker, log.With("component", "gaps")).Run(bgCtx)
 	}()
 	auto.start(bgCtx, &wg)
@@ -218,6 +225,27 @@ func cleanTmp(dir string) {
 	}
 	for _, e := range entries {
 		_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+	}
+}
+
+// watchStuckDocuments puts documents back on the queue when processing was
+// interrupted. The first pass runs shortly after startup, once jobs left
+// running by the previous process have been returned to the queue.
+func watchStuckDocuments(ctx context.Context, st *store.Store, q *jobs.Queue, log *slog.Logger) {
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	ticker := time.NewTicker(2 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		case <-ticker.C:
+		}
+		if _, err := pipeline.RecoverStuck(ctx, st, q, log); err != nil && ctx.Err() == nil {
+			log.Warn("stuck document check", "err", err)
+		}
 	}
 }
 

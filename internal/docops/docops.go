@@ -305,8 +305,8 @@ func (s *Service) createFrom(ctx context.Context, src *store.Document, path, tit
 	}
 	people := append([]string{}, src.PersonIDs...)
 	patch := store.DocumentPatch{Org: store.OrgPatch{
-		PersonIDs:         store.Optional[[]string]{Set: true, Value: &people},
-		ToCorrespondentID: store.Optional[string]{Set: src.ToCorrespondentID != nil, Value: src.ToCorrespondentID},
+		PersonIDs:  store.Optional[[]string]{Set: true, Value: &people},
+		ToEntityID: store.Optional[string]{Set: src.ToEntityID != nil, Value: src.ToEntityID},
 	}}
 	if err := s.store.UpdateDocument(ctx, nd.ID, patch); err != nil {
 		s.log.Warn("copy organization to split part", "document", nd.ID, "err", err)

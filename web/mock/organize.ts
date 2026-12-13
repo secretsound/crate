@@ -229,7 +229,7 @@ export function enrichDocument(record: DocRecord, doc: Document): Document {
     missingFields: missing(record, s),
     possibleDuplicateOf: s.duplicateOf[record.id] ?? null,
     supersededBy: supersededBy(record.id, s),
-    toCorrespondentId: s.toOf[record.id] ?? null,
+    toEntityId: s.toOf[record.id] ?? null,
     currentVersion: 1,
   }
 }
@@ -283,7 +283,7 @@ export function applyOrganizeFilters(docs: DocRecord[], q: URLSearchParams): Doc
       return (!from || day >= from) && (!until || day <= until)
     })
   }
-  const to = q.get('toCorrespondentId') || q.get('to')
+  const to = q.get('toEntityId') || q.get('to')
   if (to) out = out.filter((d) => s.toOf[d.id] === to)
   if (flag(q, 'needsReview')) out = out.filter((d) => needsReview(d, s))
   if (flag(q, 'review')) out = out.filter((d) => needsReview(d, s) || (d.folderId === null && d.tagIds.length === 0))
@@ -335,10 +335,15 @@ export function patchOrganize(d: DocRecord, body: Record<string, unknown>): stri
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) return `${key} must be an array of strings`
     s.peopleOf[d.id] = [...new Set(ids as string[])]
   }
-  if ('toCorrespondentId' in body) {
-    const v = body.toCorrespondentId
-    if (v !== null && typeof v !== 'string') return 'toCorrespondentId must be a string'
+  if ('toEntityId' in body) {
+    const v = body.toEntityId
+    if (v !== null && typeof v !== 'string') return 'toEntityId must be a string'
+    if (typeof v === 'string' && v && !s.people.some((p) => p.id === v)) return `unknown entity "${v}"`
     s.toOf[d.id] = (v as string | null) || null
+    if (typeof v === 'string' && v) {
+      const cur = s.peopleOf[d.id] ?? []
+      if (!cur.includes(v)) s.peopleOf[d.id] = [...cur, v]
+    }
   }
   if ('fields' in body) {
     if (!body.fields || typeof body.fields !== 'object' || Array.isArray(body.fields)) return 'fields must be an object'
@@ -648,6 +653,18 @@ export async function tryOrganize(req: Request, url: URL, path: string): Promise
     return json({ items, nextCursor: null, total: items.length })
   }
 
+  if (path === '/jobs/recover' && req.method === 'POST') {
+    if (denied) return denied
+    if (db.session?.role !== 'admin') return error(403, 'forbidden', 'Only an administrator can do that')
+    let requeued = 0
+    for (const d of db.docs) {
+      if (d.deletedAt || (d.status !== 'pending' && d.status !== 'processing')) continue
+      d.status = 'pending'
+      d.error = null
+      requeued++
+    }
+    return json({ requeued })
+  }
   if (path === '/jobs' && req.method === 'GET') {
     if (denied) return denied
     if (db.session?.role !== 'admin') return error(403, 'forbidden', 'Only an administrator can do that')

@@ -12,8 +12,6 @@ import Switch from '@/components/ui/Switch.vue'
 import Textarea from '@/components/ui/Textarea.vue'
 import PickerPopover from '@/components/common/PickerPopover.vue'
 import CustomFields from './CustomFields.vue'
-import RelationsPanel from './RelationsPanel.vue'
-import VersionsPanel from './VersionsPanel.vue'
 import TagPill from './TagPill.vue'
 import MetaField from './MetaField.vue'
 import StatusBadge from './StatusBadge.vue'
@@ -29,6 +27,7 @@ import {
 } from '@/composables/usePickerOptions'
 import { createTaxonomy, type TaxonomyKind } from '@/composables/useTaxonomyActions'
 import { updateDocument } from '@/composables/useDocumentActions'
+import { useEntities } from '@/queries'
 import { useSpaces } from '@/queries/access'
 import { guardDownloadClick, withReauth } from '@/lib/reauth'
 import { notifyError } from '@/lib/notify'
@@ -47,6 +46,8 @@ const tagOptions = useTagOptions()
 const correspondentOptions = useCorrespondentOptions()
 const typeOptions = useDocumentTypeOptions()
 const entityIds = computed(() => docEntityIds(props.doc))
+const entities = useEntities()
+const toName = computed(() => entities.data.value?.find((e) => e.id === props.doc.toEntityId)?.name)
 
 const spaces = useSpaces()
 const sens = computed(() => props.doc.sensitivity === 'sensitive' || props.doc.sensitivity === 'secret')
@@ -229,16 +230,11 @@ const folderPath = computed(() => look.folder(props.doc))
         </PickerPopover>
       </MetaField>
 
-      <MetaField :label="t('terms.to')">
-        <PickerPopover
-          :model-value="doc.toCorrespondentId ?? null"
-          :options="correspondentOptions"
-          :label="t('terms.to')"
-          allow-clear
-          @change="save({ toCorrespondentId: ($event as string | null) ?? null })"
-        >
-          <span class="truncate">{{ correspondentOptions.find((o) => o.id === doc.toCorrespondentId)?.label ?? t('common.none') }}</span>
-        </PickerPopover>
+      <MetaField :label="t('terms.to')" :hint="t('terms.toHint')">
+        <EntityPicker single :model-value="doc.toEntityId ?? null" :label="t('terms.to')" @select="save({ toEntityId: $event })">
+          <span v-if="toName" class="truncate">{{ toName }}</span>
+          <span v-else class="text-subtle-foreground">{{ t('common.none') }}</span>
+        </EntityPicker>
       </MetaField>
 
       <MetaField :label="t('document.entities')" :hint="t('document.entitiesHint')">
@@ -377,8 +373,6 @@ const folderPath = computed(() => look.folder(props.doc))
     </section>
 
     <CustomFields :doc="doc" />
-    <RelationsPanel :doc-id="doc.id" />
-    <VersionsPanel :doc-id="doc.id" />
 
     <section class="flex flex-col gap-2">
       <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download @click="guardDownloadClick($event, sens)">

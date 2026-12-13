@@ -11,28 +11,38 @@ import { createEntity } from '@/composables/useEntityActions'
 import { ENTITY_TYPES, entityIcon, entityOptions } from '@/lib/entities'
 import { cn } from '@/lib/utils'
 
-/** Multi-select for the entities a document is about, with create-new and a type step. */
+/** Picker for entities, with create-new and a type step. Single-select is the document addressee. */
 const props = defineProps<{
-  modelValue: ID[]
+  modelValue: ID[] | ID | null
   label: string
   /** Hide "create new" (for filters). */
   noCreate?: boolean
+  /** One entity, with a way to clear it. */
+  single?: boolean
   triggerClass?: HTMLAttributes['class']
   hideChevron?: boolean
 }>()
-const emit = defineEmits<{ change: [ids: ID[]] }>()
+const emit = defineEmits<{ change: [ids: ID[]]; select: [id: ID | null] }>()
 const { t } = useI18n()
 const entities = useEntities()
 const open = ref(false)
 const pending = ref<string | null>(null)
 
 const options = computed(() => entityOptions(entities.data.value ?? [], (type) => t(`entities.types.${type}`)))
+const pickerValue = computed(() =>
+  props.single ? (typeof props.modelValue === 'string' ? props.modelValue : null) : Array.isArray(props.modelValue) ? props.modelValue : [],
+)
 
 watch(open, (v) => {
   if (!v) pending.value = null
 })
 
 function onUpdate(v: string | null | string[] | undefined) {
+  if (props.single) {
+    emit('select', typeof v === 'string' ? v : null)
+    open.value = false
+    return
+  }
   emit('change', Array.isArray(v) ? v : [])
 }
 
@@ -41,7 +51,14 @@ async function create(type: EntityType) {
   pending.value = null
   if (!name) return
   const item = await createEntity(name, type)
-  if (item) emit('change', [...props.modelValue, item.id])
+  if (!item) return
+  if (props.single) {
+    emit('select', item.id)
+    open.value = false
+    return
+  }
+  const current = Array.isArray(props.modelValue) ? props.modelValue : []
+  emit('change', [...current, item.id])
 }
 </script>
 
@@ -84,9 +101,10 @@ async function create(type: EntityType) {
       </div>
       <ListboxPicker
         v-else
-        :model-value="modelValue"
+        :model-value="pickerValue"
         :options="options"
-        multiple
+        :multiple="!single"
+        :allow-clear="single"
         :allow-create="!noCreate"
         :placeholder="t('entities.search')"
         @update:model-value="onUpdate"

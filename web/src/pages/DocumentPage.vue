@@ -23,18 +23,20 @@ import { usePii } from '@/queries/smart'
 import PdfViewer from '@/components/documents/PdfViewer.vue'
 import ImageViewer from '@/components/documents/ImageViewer.vue'
 import MetadataPanel from '@/components/documents/MetadataPanel.vue'
+import RelationsPanel from '@/components/documents/RelationsPanel.vue'
+import VersionsPanel from '@/components/documents/VersionsPanel.vue'
 import InlineTitle from '@/components/documents/InlineTitle.vue'
 import StatusBadge from '@/components/documents/StatusBadge.vue'
 import PaperBadge from '@/components/capture/PaperBadge.vue'
 import ActivityList from '@/components/access/ActivityList.vue'
 import { guardDownloadClick, requestReauth, reauthEpoch, useReauthState } from '@/lib/reauth'
-import { useDocument, useDocumentContent } from '@/queries'
+import { qk, queryClient, useDocument, useDocumentContent } from '@/queries'
 import { useDocumentActivity } from '@/queries/access'
 import { trashDocuments, updateDocument } from '@/composables/useDocumentActions'
 import { useDocumentMenu } from '@/composables/useDocumentMenu'
 import { useIsMobile } from '@/composables/useBreakpoints'
 import { isImage, isPdf } from '@/lib/format'
-import { notify } from '@/lib/notify'
+import { notify, notifyError } from '@/lib/notify'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -47,7 +49,7 @@ const query = useDocument(id)
 const doc = computed(() => query.data.value)
 const notFound = computed(() => query.error.value instanceof api.ApiError && query.error.value.isNotFound)
 
-const tab = ref<'preview' | 'details' | 'text' | 'activity'>('preview')
+const tab = ref<'preview' | 'details' | 'text' | 'activity' | 'related' | 'versions'>('preview')
 watch(isMobile, (m) => {
   if (!m && tab.value === 'details') tab.value = 'preview'
 })
@@ -73,6 +75,25 @@ const piiCount = computed(() => pii.data.value?.findings.length ?? 0)
 const piiMasks = computed(() => (piiMask.value && pii.data.value?.mode === 'boxes' ? boxesByPage(pii.data.value.findings) : undefined))
 
 const processing = computed(() => doc.value && (doc.value.status === 'pending' || doc.value.status === 'processing'))
+const retrying = ref(false)
+
+async function retryProcessing() {
+  const current = doc.value
+  if (!current || retrying.value) return
+  retrying.value = true
+  try {
+    await api.documents.reprocess(current.id)
+    notify(t('document.retryQueued'))
+    await queryClient.invalidateQueries({ queryKey: qk.document(current.id) })
+    await queryClient.invalidateQueries({ queryKey: qk.stats })
+    await queryClient.invalidateQueries({ queryKey: qk.documentLists() })
+  } catch (err) {
+    if (err instanceof api.ApiError && err.status === 409) notify(t('document.retryBusy'))
+    else notifyError(t('toasts.updateFailed'), err)
+  } finally {
+    retrying.value = false
+  }
+}
 const imageFallback = ref(false)
 const viewer = computed<'pdf' | 'image' | 'none'>(() => {
   const d = doc.value
@@ -123,6 +144,17 @@ async function copyText() {
           <InlineTitle v-if="doc" :value="doc.title" @save="updateDocument(doc.id, { title: $event }).catch(() => {})" />
           <Skeleton v-else class="h-6 w-64" />
           <StatusBadge v-if="doc" :status="doc.status" hide-ready />
+          <Button
+            v-if="doc && (processing || doc.status === 'failed')"
+            variant="outline"
+            size="sm"
+            class="shrink-0"
+            :loading="retrying"
+            data-testid="retry-processing"
+            @click="retryProcessing"
+          >
+            {{ t('common.retry') }}
+          </Button>
           <PaperBadge v-if="doc" :status="doc.paper" hide-unknown />
         </div>
         <div v-if="doc" class="flex items-center gap-1">
@@ -185,12 +217,14 @@ async function copyText() {
 
       <div class="flex min-h-0 flex-1" :class="doc?.supersededBy && 'opacity-80'">
         <TabsRoot v-model="tab" class="flex min-w-0 flex-1 flex-col" :unmount-on-hide="false">
-          <div class="flex h-12 shrink-0 items-center border-b border-border px-3 md:px-4">
-            <TabsList>
+          <div class="flex h-12 shrink-0 items-center overflow-x-auto overflow-y-hidden border-b border-border px-3 md:px-4">
+            <TabsList class="shrink-0">
               <TabsTrigger value="preview">{{ t('document.preview') }}</TabsTrigger>
               <TabsTrigger v-if="isMobile" value="details">{{ t('document.details') }}</TabsTrigger>
               <TabsTrigger value="text">{{ t('document.text') }}</TabsTrigger>
               <TabsTrigger value="activity" data-testid="tab-activity">{{ t('access.activity.tab') }}</TabsTrigger>
+              <TabsTrigger value="related" data-testid="tab-related">{{ t('relations.title') }}</TabsTrigger>
+              <TabsTrigger value="versions" data-testid="tab-versions">{{ t('versions.title') }}</TabsTrigger>
             </TabsList>
           </div>
 
@@ -202,7 +236,9 @@ async function copyText() {
               :title="t('document.processingTitle')"
               :description="t('document.processingBody')"
               class="h-full bg-muted/50"
-            />
+            >
+              <Button variant="outline" :loading="retrying" @click="retryProcessing">{{ t('common.retry') }}</Button>
+            </EmptyState>
             <EmptyState
               v-else-if="doc && doc.status === 'failed' && !doc.hasArchive"
               :icon="AlertCircle"
@@ -210,6 +246,7 @@ async function copyText() {
               :description="doc.error ?? undefined"
               class="h-full bg-muted/50"
             >
+              <Button variant="outline" :loading="retrying" @click="retryProcessing">{{ t('common.retry') }}</Button>
               <Button variant="outline" as="a" :href="api.documents.downloadUrl(doc.id, true)" download @click="guardDownload">
                 <Download /> {{ t('actions.downloadOriginal') }}
               </Button>
@@ -246,6 +283,16 @@ async function copyText() {
           </TabsContent>
           <TabsContent value="activity" class="min-h-0 flex-1 overflow-y-auto p-4 data-[state=inactive]:hidden">
             <ActivityList :entries="activity.data.value?.items ?? []" :loading="activity.isPending.value" />
+          </TabsContent>
+          <TabsContent value="related" class="min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden">
+            <div class="mx-auto max-w-3xl px-4 py-6 md:px-8">
+              <RelationsPanel v-if="doc" :doc-id="doc.id" />
+            </div>
+          </TabsContent>
+          <TabsContent value="versions" class="min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden">
+            <div class="mx-auto max-w-3xl px-4 py-6 md:px-8">
+              <VersionsPanel v-if="doc" :doc-id="doc.id" />
+            </div>
           </TabsContent>
         </TabsRoot>
 

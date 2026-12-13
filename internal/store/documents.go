@@ -16,7 +16,7 @@ const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page
 	d.original_key, d.archive_key, d.thumbnail_key, d.owner_id, d.created_at, d.updated_at, d.deleted_at,
 	d.source, d.source_detail, d.payment_info,
 	d.needs_review, d.to_correspondent_id, d.possible_duplicate_of, d.version_key, d.current_version,
-	d.exclude_from_ai, d.space_id, d.sensitivity`
+	d.exclude_from_ai, d.space_id, d.sensitivity, d.to_entity_id`
 
 type scanner interface{ Scan(...any) error }
 
@@ -34,7 +34,7 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 		&d.OriginalKey, &d.ArchiveKey, &d.ThumbnailKey, &d.OwnerID, &ct, &ut, &deletedT,
 		&d.Source, &d.SourceDetail, &paymentInfo,
 		&d.NeedsReview, &d.ToCorrespondentID, &d.PossibleDuplicateOf, &d.VersionKey, &d.CurrentVersion,
-		&rawExclude, &d.SpaceID, &sens}
+		&rawExclude, &d.SpaceID, &sens, &d.ToEntityID}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, mapErr(err)

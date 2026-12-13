@@ -15,6 +15,7 @@ import (
 	"github.com/crate-docs/crate/internal/configio"
 	"github.com/crate-docs/crate/internal/docops"
 	"github.com/crate-docs/crate/internal/pdfops"
+	"github.com/crate-docs/crate/internal/pipeline"
 	"github.com/crate-docs/crate/internal/search"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -69,6 +70,7 @@ func (s *Server) organizeRoutes(r chi.Router) {
 		r.Use(requireAdmin)
 		r.Get("/jobs", s.handle(s.listJobs))
 		r.Get("/jobs/types", s.handle(s.jobTypes))
+		r.Post("/jobs/recover", s.handle(s.recoverStuckJobs))
 		r.Post("/jobs/{id}/retry", s.handle(s.retryJob))
 		r.Delete("/jobs/{id}", s.handle(s.deleteJob))
 		r.Patch("/jobs/{id}", s.handle(s.patchJob))
@@ -182,7 +184,7 @@ func documentFilterFromQuery(q url.Values) (store.DocumentFilter, error) {
 	if f.DateTo, err = queryDate(q, "dateTo", "before"); err != nil {
 		return f, err
 	}
-	f.Org.ToCorrespondentID = firstQuery(q, "toCorrespondentId", "to")
+	f.Org.ToEntityID = firstQuery(q, "toEntityId", "to")
 	f.Org.Location = firstQuery(q, "location")
 	if v := firstQuery(q, "paper", "paperStatus"); v != "" {
 		if f.Org.PaperStatus = search.NormalizePaper(v); f.Org.PaperStatus == "" {
@@ -1031,6 +1033,15 @@ func (s *Server) jobTypes(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, http.StatusOK, items[string]{Items: types})
+	return nil
+}
+
+func (s *Server) recoverStuckJobs(w http.ResponseWriter, r *http.Request) error {
+	n, err := pipeline.RecoverStuck(r.Context(), s.store, s.queue, s.log)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"requeued": n})
 	return nil
 }
 
