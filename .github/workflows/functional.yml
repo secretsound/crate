@@ -1,0 +1,75 @@
+name: Functional tests
+
+# Started by hand from the Actions tab. Not part of pull requests or pushes.
+on:
+  workflow_dispatch:
+    inputs:
+      go:
+        description: Run the Go tests (SQLite and Postgres)
+        type: boolean
+        default: true
+      smoke:
+        description: Build the image and run the smoke test
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go tests (SQLite and Postgres)
+    if: ${{ inputs.go }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: crate
+          POSTGRES_PASSWORD: crate
+          POSTGRES_DB: crate
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U crate"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install optional processing tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: go test
+        env:
+          CRATE_TEST_POSTGRES_URL: postgres://crate:crate@localhost:5432/crate?sslmode=disable
+        run: go test -race -count=1 ./...
+
+  smoke:
+    name: Image smoke test (${{ matrix.variant }})
+    if: ${{ inputs.smoke }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: runtime
+            target: runtime
+            suffix: ""
+          - variant: full
+            target: full
+            suffix: "-full"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build amd64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          load: true
+          tags: crate:ci${{ matrix.suffix }}
+          cache-from: type=gha,scope=${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
+      - name: Smoke test
+        run: ENGINE=docker ./scripts/smoke.sh crate:ci${{ matrix.suffix }}
