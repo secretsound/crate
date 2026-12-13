@@ -51,9 +51,22 @@ is an id or a name (`folder` may also be a path such as `/Taxes/2025`).
 `update_metadata` accepts the same names in `folderId`, `correspondentId`,
 `documentTypeId`, `tagIds` and `entityIds`. Search filters are names inside
 the query (`entity:Nova`, `tag:tax`, `from:acme`, `type:receipt`,
-`folder:Taxes`). `GET /api/v1/documents?entity=Nova` accepts a name too; an
-unknown name is an error, not an empty list. A second upload of the same
-bytes returns the existing document and does not change its metadata.
+`folder:Taxes`).
+
+`search_documents` returns the matching passage. Semantic hits, and hybrid
+hits that matched an embedding, also include `score` (cosine similarity from
+0 to 1, where 1 is the same meaning) and `page` (the 1-based page of that
+passage). Keyword hits have no score. Set `minScore` to drop embedding hits
+below a floor. Passages under about 0.2 are weak, which is the same cutoff
+Ask uses before it ignores a passage. Each hit also includes the document
+date, folder path, correspondent, kind, tags, entities, and custom fields
+keyed by field key. Use those fields for amounts and dates. A passage can
+place a label next to the wrong amount when OCR read the page column by
+column, and a score does not repair that.
+
+`GET /api/v1/documents?entity=Nova` accepts a name too; an unknown name is an
+error, not an empty list. A second upload of the same bytes returns the
+existing document and does not change its metadata.
 
 ## Smart extras
 
