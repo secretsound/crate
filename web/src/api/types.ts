@@ -115,7 +115,7 @@ export interface Document {
   source?: string
   sourceDetail?: string
   paymentInfo?: Record<string, unknown> | null
-  /** When set, suggestions, embeddings, and chat skip this document. */
+  /** When set, suggestions, embeddings, and chat skip this document. Sensitive documents start excluded. */
   excludeFromAi?: boolean
   ownerId?: ID | null
   spaceId?: ID | null
@@ -217,6 +217,7 @@ export type BulkAction =
   | 'setPaperStatus'
   | 'setSensitivity'
   | 'setSpace'
+  | 'setExcludeFromAi'
 
 export interface BulkRequest {
   ids: ID[]
@@ -230,6 +231,7 @@ export interface BulkRequest {
   documentTypeId?: ID | null
   sensitivity?: 'normal' | 'sensitive' | 'secret'
   spaceId?: ID | null
+  excludeFromAi?: boolean
 }
 
 export interface Folder {

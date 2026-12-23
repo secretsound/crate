@@ -77,11 +77,15 @@ func (d Deps) getDocumentText(ctx context.Context, req *mcpsdk.CallToolRequest, 
 	if _, err := actorFrom(req); err != nil {
 		return nil, textOut{}, err
 	}
-	if _, err := d.Store.GetDocument(ctx, in.DocumentID); err != nil {
+	doc, err := d.Store.GetDocument(ctx, in.DocumentID)
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, textOut{}, errors.New("document not found")
 		}
 		return nil, textOut{}, err
+	}
+	if doc.ExcludeFromAI {
+		return nil, textOut{}, errors.New("document not found")
 	}
 	text, err := d.Store.GetDocumentContent(ctx, in.DocumentID)
 	if err != nil {

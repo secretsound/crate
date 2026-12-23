@@ -155,6 +155,21 @@ describe('document mutations', () => {
     expect((await get<Document>('/documents/doc_001')).folderId).toBeNull()
   })
 
+  it('honors Exclude from AI on a document and in bulk', async () => {
+    const listed = await get<DocumentList>('/documents?limit=200')
+    const sensitive = listed.items.find((d) => d.sensitivity === 'sensitive')
+    expect(sensitive?.excludeFromAi).toBe(true)
+    const included = await call('PATCH', `/documents/${sensitive!.id}`, { excludeFromAi: false })
+    expect(((await included.json()) as Document).excludeFromAi).toBe(false)
+    expect((await get<Document>(`/documents/${sensitive!.id}`)).excludeFromAi).toBe(false)
+    await call('POST', '/documents/bulk', { ids: [sensitive!.id, 'doc_001'], action: 'setExcludeFromAi', excludeFromAi: true })
+    expect((await get<Document>(`/documents/${sensitive!.id}`)).excludeFromAi).toBe(true)
+    expect((await get<Document>('/documents/doc_001')).excludeFromAi).toBe(true)
+    await call('POST', '/documents/bulk', { ids: [sensitive!.id, 'doc_001'], action: 'setExcludeFromAi', excludeFromAi: false })
+    expect((await get<Document>(`/documents/${sensitive!.id}`)).excludeFromAi).toBe(false)
+    expect((await get<Document>('/documents/doc_001')).excludeFromAi).toBe(false)
+  })
+
   it('uploads, detects duplicates and simulates processing', async () => {
     mockConfig.stageDelay = [1, 2]
     const jobs: JobEvent[] = []

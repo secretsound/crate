@@ -152,7 +152,7 @@ func (s *Service) StartTranslation(ctx context.Context, docID, lang string) (*st
 	if err != nil {
 		return nil, err
 	}
-	if doc.ExcludeFromAI {
+	if s.st.ExcludedFromAI(ctx, doc) {
 		return nil, ErrExcluded
 	}
 	if _, _, err := s.chatter(ctx); err != nil {
@@ -185,7 +185,7 @@ func (s *Service) Translate(ctx context.Context, docID, lang string) error {
 	if err != nil {
 		return err
 	}
-	if doc.ExcludeFromAI {
+	if s.st.ExcludedFromAI(ctx, doc) {
 		return ErrExcluded
 	}
 	text, err := s.st.GetDocumentContent(ctx, docID)
@@ -216,7 +216,7 @@ func (s *Service) Translate(ctx context.Context, docID, lang string) error {
 		out = append(out, reply)
 	}
 	// Re-check: the document may have been excluded while the model ran.
-	if fresh, err := s.st.GetDocument(ctx, docID); err != nil || fresh.ExcludeFromAI {
+	if fresh, err := s.st.GetDocument(ctx, docID); err != nil || s.st.ExcludedFromAI(ctx, fresh) {
 		if err == nil {
 			err = ErrExcluded
 		}

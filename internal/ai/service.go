@@ -124,7 +124,7 @@ func (s *Service) EnqueueProcessed(ctx context.Context, docID string) {
 		return
 	}
 	doc, err := s.st.GetDocument(ctx, docID)
-	if err != nil || doc.ExcludeFromAI || doc.DeletedAt != nil {
+	if err != nil || doc.DeletedAt != nil || s.st.ExcludedFromAI(ctx, doc) {
 		return
 	}
 	s.enqueue(ctx, JobSuggest, docID)
@@ -340,7 +340,7 @@ func (s *Service) semanticHits(ctx context.Context, raw, folderID, tagID string,
 	hits := []store.SearchHit{}
 	for _, id := range ids {
 		d := byID[id]
-		if d == nil || d.DeletedAt != nil || d.ExcludeFromAI {
+		if d == nil || d.DeletedAt != nil || s.st.ExcludedFromAI(ctx, d) {
 			continue
 		}
 		if folderSet != nil && (d.FolderID == nil || !folderSet[*d.FolderID]) {

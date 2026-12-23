@@ -609,6 +609,8 @@
     "removeTags": "Remove tags…",
     "setFrom": "Set From…",
     "setKind": "Set Kind…",
+    "excludeFromAi": "Exclude from AI",
+    "includeInAi": "Include in AI",
     "delete": "Move to trash",
     "restore": "Restore",
     "rename": "Rename",
@@ -1796,7 +1798,7 @@
     "acceptAll": "Accept all",
     "dismiss": "Dismiss",
     "exclude": "Exclude from AI",
-    "excludeHint": "Skip suggestions, embeddings, and chat for this document.",
+    "excludeHint": "Skip suggestions, embeddings, and chat for this document. Sensitive documents start excluded.",
     "askTitle": "Ask your archive",
     "askBody": "Answers use only passages retrieved from your documents.",
     "askEmptyTitle": "What would you like to know?",
@@ -1845,8 +1847,11 @@
         "body": "A chat model. Answers questions in Ask, extracts titles, dates and field values, and helps when matching is unsure."
       },
       "vision": {
-        "title": "Vision / OCR model",
-        "body": "Read scans and photos with a vision model."
+        "title": "Vision / OCR",
+        "body": "Reads scans and photos. It uses the assistant model above. There is no separate vision model.",
+        "configure": "Set the assistant model above. Turn vision reading on or off under Text recognition engines, further down this page.",
+        "usingModel": "Using {model}",
+        "noModel": "No assistant model is chosen yet."
       }
     },
     "chip": {
@@ -2547,15 +2552,15 @@
     },
     "sensitivity": {
       "label": "Sensitivity",
-      "hint": "Sensitive and secret documents are hidden from AI and need a recent password check to open.",
+      "hint": "Sensitive and secret documents need a recent password check to open. They start excluded from AI.",
       "normal": "Normal",
       "sensitive": "Sensitive",
       "secret": "Secret",
       "normalHint": "Visible to everyone who can see the space.",
-      "sensitiveHint": "Blurred thumbnail, password check to open, never sent to AI, hidden from teens and guests.",
+      "sensitiveHint": "Blurred thumbnail, password check to open, excluded from AI until you include it, hidden from teens and guests.",
       "secretHint": "Like sensitive, and hidden from search, graph and similar documents for everyone except the owner.",
       "sensitiveBanner": "Sensitive document. Confirm your password or passkey to open or download it.",
-      "unlockedBanner": "Unlocked for the next few minutes. This document stays out of AI features and is hidden from teens and guests.",
+      "unlockedBanner": "Unlocked for the next few minutes. Hidden from teens and guests. Use Exclude from AI to keep it out of AI.",
       "secretBanner": "Secret document. Only you can find it; confirm your password or passkey to open it."
     },
     "reauth": {

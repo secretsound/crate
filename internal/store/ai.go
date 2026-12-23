@@ -193,14 +193,15 @@ func (s *Store) ReplaceChunks(ctx context.Context, docID string, rows []ChunkRow
 }
 
 // AllChunks returns embeddings of live documents that background AI may read.
-// Sensitive documents stay out, so neighbors and matching never see them.
-// The default SQLite build ranks these in process because sqlite-vec is absent.
+// Sensitive documents stay out of neighbors and matching, which compare
+// documents across the household. The default SQLite build ranks these in
+// process because sqlite-vec is absent.
 func (s *Store) AllChunks(ctx context.Context) ([]ChunkRow, error) {
 	return s.loadChunks(ctx, false)
 }
 
 // AskChunks returns embeddings the acting user's own Ask may read, including
-// sensitive documents that user opted into.
+// sensitive documents that are not excluded and that the user can open.
 func (s *Store) AskChunks(ctx context.Context) ([]ChunkRow, error) {
 	return s.loadChunks(ctx, true)
 }
@@ -379,8 +380,8 @@ func (s *Store) ClearAIData(ctx context.Context, docID string) error {
 	})
 }
 
-// chunkFilter is the AI read predicate. ask includes the acting user's
-// opted-in sensitive documents. Otherwise only normal, non-excluded documents.
+// chunkFilter is the AI read predicate. ask includes non-excluded documents
+// the acting user may search. Otherwise only normal, non-excluded documents.
 func chunkFilter(ctx context.Context, alias string, ask bool) (string, []any) {
 	if !ask {
 		return alias + ".exclude_from_ai = FALSE AND " + alias + ".sensitivity = 'normal'", nil
@@ -390,9 +391,9 @@ func chunkFilter(ctx context.Context, alias string, ask bool) (string, []any) {
 }
 
 // ListEmbeddableDocuments returns live documents that AI may read.
-// Sensitive documents are included only when some adult who can see them opted in.
+// Sensitive documents are included only when Exclude from AI is off.
 func (s *Store) ListEmbeddableDocuments(ctx context.Context) ([]string, error) {
-	rows, err := s.r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND sensitivity = 'normal' AND status = 'ready'`)
+	rows, err := s.r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND status = 'ready'`)
 	if err != nil {
 		return nil, err
 	}
@@ -405,14 +406,7 @@ func (s *Store) ListEmbeddableDocuments(ctx context.Context) ([]string, error) {
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	extra, err := s.sensitiveIDsForEmbed(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return append(ids, extra...), nil
+	return ids, rows.Err()
 }
 
 // --- neighbors and graph ---

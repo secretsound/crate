@@ -88,7 +88,7 @@ func (s *Service) eligible(ctx context.Context, id string) (*store.Document, err
 	if err != nil {
 		return nil, err
 	}
-	if doc.DeletedAt != nil || doc.ExcludeFromAI {
+	if doc.DeletedAt != nil || s.st.ExcludedFromAI(ctx, doc) {
 		return nil, nil
 	}
 	cfg, err := s.LoadConfig(ctx)

@@ -164,3 +164,10 @@ export function setDocumentType(ids: ID[], documentTypeId: ID | null) {
     () => api.documents.bulk({ ids, action: 'setDocumentType', documentTypeId }),
   )
 }
+
+export function setExcludeFromAi(ids: ID[], excludeFromAi: boolean) {
+  return optimistic(
+    () => patchDocuments(qc, ids, (d) => ({ ...d, excludeFromAi })),
+    () => api.documents.bulk({ ids, action: 'setExcludeFromAi', excludeFromAi }),
+  )
+}

@@ -1,4 +1,4 @@
-import { db, liveDocs, onResetDb, toDocument, type DocRecord } from './db'
+import { db, excludedFromAi, liveDocs, onResetDb, toDocument, type DocRecord } from './db'
 
 type Suggestion = {
   id: string
@@ -117,7 +117,7 @@ export function registerAIRoutes(
     const body = (await req.json().catch(() => ({}))) as { scope?: string }
     const scope = body.scope === 'all' ? 'all' : 'unlabeled'
     if (!aiConfig.enabled) throw h.bad('ai is off')
-    const docs = liveDocs().filter((d) => !d.excludeFromAi)
+    const docs = liveDocs().filter((d) => !excludedFromAi(d))
     const queued = scope === 'all' ? docs.length : docs.filter((d) => !d.tagIds.length).length
     return h.json({ queued, scope }, 202)
   })
@@ -154,7 +154,7 @@ export function registerAIRoutes(
       pending.set(doc.id, left)
       return h.json({ items: left })
     }
-    if (doc.excludeFromAi) throw h.bad('document is excluded from AI')
+    if (excludedFromAi(doc)) throw h.bad('document is excluded from AI')
     const items: Suggestion[] = [
       { id: `sug_${doc.id}_title`, documentId: doc.id, field: 'title', value: `${doc.title} (suggested)`, label: `${doc.title} (suggested)`, status: 'pending' },
     ]
@@ -201,7 +201,7 @@ export function registerAIRoutes(
     const conv = chats.get(id)!
     const now = new Date().toISOString()
     conv.messages.push({ id: `m_${conv.messages.length}`, role: 'user', content: message, citations: [], createdAt: now })
-    const docs = db.docs.filter((d) => !d.deletedAt && !d.excludeFromAi).slice(0, 2)
+    const docs = db.docs.filter((d) => !d.deletedAt && !excludedFromAi(d)).slice(0, 2)
     const wall = 'Weight: 12.3 pounds. Temp: 100.3. Heart rate 200 bpm. Coat clean, no lesions. '
     const citations = docs.map((d, i) => ({
       documentId: d.id,

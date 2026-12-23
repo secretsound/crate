@@ -340,7 +340,7 @@ const folderPath = computed(() => look.folder(props.doc))
           <div class="text-xs font-medium text-muted-foreground">{{ t('ai.exclude') }}</div>
           <p class="text-xs text-muted-foreground">{{ t('ai.excludeHint') }}</p>
         </div>
-        <Switch :model-value="!!doc.excludeFromAi" @update:model-value="save({ excludeFromAi: $event })" />
+        <Switch :model-value="!!doc.excludeFromAi" data-testid="ai-exclude" @update:model-value="save({ excludeFromAi: $event })" />
       </div>
       <SuggestionChips v-if="!doc.excludeFromAi" :document-id="doc.id" />
     </section>

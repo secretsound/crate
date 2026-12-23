@@ -58,6 +58,7 @@ export const DEMO_USER: User = {
   displayName: 'Alex Morgan',
   email: 'alex@example.com',
   role: 'admin',
+  familyRole: 'owner',
   createdAt: '2024-01-06T10:12:00.000Z',
 }
 
@@ -332,6 +333,20 @@ function buildDocs(names: Map<string, string>): DocRecord[] {
   for (const d of byCreated) {
     if (d.folderId !== null && d.status === 'ready' && rng() < 0.6) d.asn = ++asn
   }
+  for (const title of ['Annual physical visit summary', 'Blood test lab results']) {
+    const d = docs.find((x) => x.title === title)
+    if (d) {
+      d.sensitivity = 'sensitive'
+      d.ownerId = DEMO_USER.id
+      d.excludeFromAi = true
+    }
+  }
+  const secret = docs.find((x) => x.title === 'W-2 Wage and Tax Statement 2025')
+  if (secret) {
+    secret.sensitivity = 'secret'
+    secret.ownerId = DEMO_USER.id
+    secret.excludeFromAi = true
+  }
   return docs
 }
 
@@ -339,10 +354,11 @@ export function createDb(opts: { needsSetup?: boolean } = {}): Db {
   const correspondents = CORRESPONDENTS.map(([id, name]) => ({ id, name }))
   const names = new Map(correspondents.map((c) => [c.id, c.name]))
   const docs = buildDocs(names)
+  const demo = { ...DEMO_USER }
   return {
     needsSetup: !!opts.needsSetup,
-    users: opts.needsSetup ? [] : [DEMO_USER],
-    session: opts.needsSetup ? null : DEMO_USER,
+    users: opts.needsSetup ? [] : [demo],
+    session: opts.needsSetup ? null : demo,
     docs,
     folders: FOLDERS.map(([id, name, parentId], i) => ({
       id,
@@ -378,9 +394,14 @@ export function onDocument(fn: DocumentEnricher) {
   enrichDocument = fn
 }
 
+/** Effective Exclude from AI. Sensitive documents start excluded until the document switch is turned off. */
+export function excludedFromAi(d: DocRecord): boolean {
+  return !!d.excludeFromAi
+}
+
 export function toDocument(d: DocRecord): Document {
   const { kind: _kind, content: _content, deletedAt: _deletedAt, bytes: _bytes, ...doc } = d
-  const base = { ...doc, tagIds: [...doc.tagIds] }
+  const base = { ...doc, tagIds: [...doc.tagIds], excludeFromAi: excludedFromAi(d) }
   return enrichDocument ? enrichDocument(d, base) : base
 }
 

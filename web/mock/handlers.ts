@@ -503,6 +503,7 @@ const BULK_ACTIONS: BulkAction[] = [
   'setEntities',
   'setSensitivity',
   'setSpace',
+  'setExcludeFromAi',
 ]
 
 async function bulk(req: Request): Promise<Response> {
@@ -559,7 +560,17 @@ async function bulk(req: Request): Promise<Response> {
     case 'setSensitivity': {
       const level = body.sensitivity
       if (level !== 'normal' && level !== 'sensitive' && level !== 'secret') throw bad('sensitivity must be normal, sensitive or secret')
-      apply = (d) => (d.sensitivity = level)
+      apply = (d) => {
+        const wasNormal = d.sensitivity !== 'sensitive' && d.sensitivity !== 'secret'
+        d.sensitivity = level
+        if ((level === 'sensitive' || level === 'secret') && wasNormal) d.excludeFromAi = true
+      }
+      break
+    }
+    case 'setExcludeFromAi': {
+      if (typeof body.excludeFromAi !== 'boolean') throw bad('excludeFromAi must be a boolean')
+      const exclude = body.excludeFromAi
+      apply = (d) => (d.excludeFromAi = exclude)
       break
     }
     case 'setSpace': {

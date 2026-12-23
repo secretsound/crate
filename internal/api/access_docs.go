@@ -81,11 +81,7 @@ func (s *Server) afterAccessChange(r *http.Request, before, after *store.Documen
 	if before.Sensitivity != after.Sensitivity {
 		s.auditDoc(r, "document.sensitivity", after, map[string]string{"from": string(before.Sensitivity), "to": string(after.Sensitivity)})
 		if s.ai != nil {
-			if after.Sensitivity.Protected() {
-				_ = s.ai.Forget(r.Context(), after.ID)
-			} else if !after.ExcludeFromAI {
-				s.ai.EnqueueProcessed(r.Context(), after.ID)
-			}
+			s.syncDocumentAI(r.Context(), before, after)
 		}
 	}
 	if deref(before.SpaceID) != deref(after.SpaceID) {
@@ -133,8 +129,8 @@ func (s *Server) afterBulkAccess(r *http.Request, action, sensitivity string, sp
 		}
 		if action == "setSensitivity" {
 			s.auditDoc(r, "document.sensitivity", d, map[string]string{"to": sensitivity, "bulk": "1"})
-			if s.ai != nil && d.Sensitivity.Protected() {
-				_ = s.ai.Forget(r.Context(), id)
+			if s.ai != nil {
+				s.syncDocumentAI(r.Context(), nil, d)
 			}
 		} else {
 			s.auditDoc(r, "document.space", d, map[string]string{"to": deref(spaceID), "bulk": "1"})

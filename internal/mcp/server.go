@@ -54,8 +54,8 @@ func Handler(d Deps) http.Handler {
 }
 
 // withViewer scopes every tool call to what the token's user may see.
-// MCP clients are AI clients, so sensitive and secret documents stay hidden
-// from them whatever the user's role (see access.Viewer.HideSensitive).
+// MCP clients are AI clients, so they honor each document's Exclude from AI
+// switch and the token user's existing visibility (see access.Viewer.AIGate).
 func (d Deps) withViewer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := mcpauth.TokenInfoFromContext(r.Context())
@@ -73,7 +73,7 @@ func (d Deps) withViewer(next http.Handler) http.Handler {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		v.HideSensitive, v.Source = true, "mcp"
+		v.AIGate, v.Source = true, "mcp"
 		ctx := access.WithViewer(r.Context(), v)
 		ctx = access.WithClient(ctx, access.Client{IP: r.RemoteAddr, UserAgent: r.UserAgent()})
 		next.ServeHTTP(w, r.WithContext(ctx))

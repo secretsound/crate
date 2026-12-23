@@ -1,5 +1,5 @@
 import type { Checklist, ChecklistItem, ChecklistRule, ChecklistTemplate, CalendarFeed, CalendarFilters, DocumentFacts, ExtractionField, Gap, GapState, KindExtraction, Translation, YearReview } from '../src/api/smart'
-import { db, liveDocs, onResetDb, slugId } from './db'
+import { db, excludedFromAi, liveDocs, onResetDb, slugId } from './db'
 
 type Handler = (req: Request, url: URL, params: string[]) => Response | Promise<Response>
 type Route = (method: string, path: string, handler: Handler) => void
@@ -193,12 +193,12 @@ export function registerSmartRoutes(route: Route, deps: Deps) {
     if (!doc) throw notFound('Document')
     const stored = summaries.get(docId)
     return {
-      state: doc.excludeFromAi ? 'excluded' : stored ? 'ready' : 'empty',
-      summary: doc.excludeFromAi ? '' : (stored?.summary ?? ''),
-      facts: doc.excludeFromAi ? [] : (stored?.facts ?? []),
+      state: excludedFromAi(doc) ? 'excluded' : stored ? 'ready' : 'empty',
+      summary: excludedFromAi(doc) ? '' : (stored?.summary ?? ''),
+      facts: excludedFromAi(doc) ? [] : (stored?.facts ?? []),
       model: stored ? 'mock-llm' : '',
       generatedAt: stored?.at ?? null,
-      canGenerate: !doc.excludeFromAi,
+      canGenerate: !excludedFromAi(doc),
     }
   }
   route('GET', '/documents/:id/facts', (_req, _url, params) => json(factsFor(params[0] ?? '')))
@@ -206,7 +206,7 @@ export function registerSmartRoutes(route: Route, deps: Deps) {
     const docId = params[0] ?? ''
     const doc = liveDocs().find((d) => d.id === docId)
     if (!doc) throw notFound('Document')
-    if (doc.excludeFromAi) throw bad('document is excluded from AI')
+    if (excludedFromAi(doc)) throw bad('document is excluded from AI')
     const first = doc.content.split(/(?<=[.!?])\s+/)[0] ?? doc.title
     summaries.set(docId, {
       summary: first.slice(0, 240),
@@ -453,14 +453,14 @@ export function registerSmartRoutes(route: Route, deps: Deps) {
     const mine = [...tr.values()].filter((t) => t.docId === docId)
     for (const t of mine) t.polls++
     return json({
-      state: doc.excludeFromAi ? 'excluded' : 'available',
+      state: excludedFromAi(doc) ? 'excluded' : 'available',
       translations: mine.map((t) => trView(t, false)).sort((a, b) => a.language.localeCompare(b.language)),
     })
   })
   route('POST', '/documents/:id/translations', async (req, _url, params) => {
     const docId = params[0] ?? ''
     const doc = trDoc(docId)
-    if (doc.excludeFromAi) throw bad('document is excluded from AI')
+    if (excludedFromAi(doc)) throw bad('document is excluded from AI')
     const language = String((await body(req)).language ?? '').trim()
     if (!/^[a-zA-Z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(language)) throw bad('language must be a code like de or pt-BR')
     const t = { docId, language, polls: 0, at: new Date().toISOString() }

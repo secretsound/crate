@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -303,3 +304,44 @@ func (s *Server) aiErr(err error) error {
 }
 
 var errAIUnavailable = &apiError{http.StatusServiceUnavailable, "ai_unavailable", "AI is not configured"}
+
+// syncDocumentAI queues or drops AI work after Exclude from AI changes.
+func (s *Server) syncDocumentAI(ctx context.Context, before, after *store.Document) {
+	if s.ai == nil || after == nil {
+		return
+	}
+	if after.ExcludeFromAI {
+		_ = s.ai.Forget(ctx, after.ID)
+	} else if before == nil || before.ExcludeFromAI {
+		s.ai.EnqueueProcessed(ctx, after.ID)
+	}
+}
+
+// syncProtectedAI keeps or drops AI work from the document's Exclude from AI switch.
+func (s *Server) syncProtectedAI(ctx context.Context, docID string) {
+	if s.ai == nil {
+		return
+	}
+	d, err := s.store.GetDocument(ctx, docID)
+	if err != nil {
+		return
+	}
+	s.syncDocumentAI(ctx, nil, d)
+}
+
+// afterBulkExclude queues or drops AI work after a bulk Exclude from AI change.
+func (s *Server) afterBulkExclude(r *http.Request, action string, ids []string) {
+	if action != "setExcludeFromAi" || s.ai == nil {
+		return
+	}
+	for i, id := range ids {
+		if i >= 500 {
+			break
+		}
+		d, err := s.store.GetDocument(r.Context(), id)
+		if err != nil {
+			continue
+		}
+		s.syncDocumentAI(r.Context(), nil, d)
+	}
+}

@@ -5,6 +5,8 @@ import {
   MapPin,
   Link2,
   ShieldAlert,
+  ShieldOff,
+  Sparkles,
   Shapes,
   SquareCheck,
   SquareArrowOutUpRight,
@@ -25,7 +27,7 @@ import { queryClient } from '@/queries/client'
 import { useAccessUi } from '@/stores/access'
 import { useBulk } from '@/stores/bulk'
 import { useUi } from '@/stores/ui'
-import { trashDocuments } from './useDocumentActions'
+import { setExcludeFromAi, trashDocuments } from './useDocumentActions'
 
 /** Builds the action list for one or more documents (context menu, "more" menu, bulk bar). */
 export function useDocumentMenu() {
@@ -79,6 +81,24 @@ export function useDocumentMenu() {
         onSelect: () => accessUi.openShare(single ? { kind: 'document', documentId: single } : { kind: 'selection', documentIds: ids }),
       },
       { id: 'classify', label: t('access.classify.action'), icon: ShieldAlert, onSelect: () => accessUi.openClassify(ids, done) },
+      {
+        id: 'exclude-ai',
+        label: t('actions.excludeFromAi'),
+        icon: ShieldOff,
+        onSelect: () => {
+          void setExcludeFromAi(ids, true)
+          done?.()
+        },
+      },
+      {
+        id: 'include-ai',
+        label: t('actions.includeInAi'),
+        icon: Sparkles,
+        onSelect: () => {
+          void setExcludeFromAi(ids, false)
+          done?.()
+        },
+      },
       {
         id: 'delete',
         label: t('actions.delete'),

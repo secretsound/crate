@@ -528,7 +528,7 @@ func (s *Service) matchDocument(ctx context.Context, doc *store.Document, cfg Co
 	case !cfg.Enabled:
 		rep.Skipped = "AI is off"
 		return rep, nil
-	case doc.ExcludeFromAI:
+	case s.st.ExcludedFromAI(ctx, doc):
 		rep.Skipped = "this document is excluded from AI"
 		return rep, nil
 	case doc.DeletedAt != nil:

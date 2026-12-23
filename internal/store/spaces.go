@@ -185,27 +185,6 @@ func (s *Store) LoadViewer(ctx context.Context, u *User) (*access.Viewer, error)
 			v.ExpiresAt = exp.Time
 		}
 	}
-	if v.Role.Full() {
-		v.AIIncludeSensitive = u.AIIncludeSensitive
-		v.AIDocChoice = map[string]bool{}
-		choiceRows, err := s.r.query(ctx, `SELECT document_id, exclude_ai FROM user_document_ai WHERE user_id = ?`, u.ID)
-		if err != nil {
-			return nil, err
-		}
-		for choiceRows.Next() {
-			var id string
-			var exclude bool
-			if err := choiceRows.Scan(&id, &exclude); err != nil {
-				choiceRows.Close()
-				return nil, err
-			}
-			v.AIDocChoice[id] = exclude
-		}
-		choiceRows.Close()
-		if err := choiceRows.Err(); err != nil {
-			return nil, err
-		}
-	}
 	return v, nil
 }
 

@@ -49,13 +49,7 @@ func scanDocument(ctx context.Context, row scanner, extra ...any) (*Document, er
 	d.CreatedAt, d.UpdatedAt, d.DeletedAt = ct.Time, ut.Time, deletedT.ptr()
 	d.HasArchive = d.ArchiveKey != nil && *d.ArchiveKey != ""
 	d.Sensitivity, _ = access.ParseSensitivity(sens)
-	// Normal documents use the stored switch. Sensitive and secret documents
-	// stay out of AI unless the acting user opted in. With no viewer (jobs,
-	// shared feeds) they stay excluded.
 	d.ExcludeFromAI = rawExclude
-	if d.Sensitivity.Protected() {
-		d.ExcludeFromAI = !access.FromContext(ctx).IncludesSensitiveAI(d.ID)
-	}
 	d.TagIDs = []string{}
 	d.PersonIDs = []string{}
 	d.EntityIDs = d.PersonIDs
@@ -86,13 +80,16 @@ func (s *Store) CreateDocument(ctx context.Context, d *Document) error {
 	if err := s.defaultAccess(ctx, d); err != nil {
 		return err
 	}
+	if d.Sensitivity.Protected() {
+		d.ExcludeFromAI = true
+	}
 	_, err := s.r.exec(ctx, `INSERT INTO documents (id, title, original_filename, mime_type, size, page_count, checksum, status, error,
 			folder_id, correspondent_id, document_type_id, asn, document_date, notes, content, original_key, archive_key, thumbnail_key,
-			owner_id, created_at, updated_at, source, source_detail, payment_info, source_url, location, paper_status, space_id, sensitivity)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			owner_id, created_at, updated_at, source, source_detail, payment_info, source_url, location, paper_status, space_id, sensitivity, exclude_from_ai)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		d.ID, d.Title, d.OriginalFilename, d.MimeType, d.Size, d.PageCount, d.Checksum, string(d.Status), d.Error,
 		d.FolderID, d.CorrespondentID, d.DocumentTypeID, d.ASN, d.DocumentDate, d.Notes, d.OriginalKey, d.ArchiveKey, d.ThumbnailKey,
-		d.OwnerID, s.ts(t), s.ts(t), d.Source, d.SourceDetail, paymentInfo, d.SourceURL, d.Location, d.PaperStatus, d.SpaceID, string(d.Sensitivity))
+		d.OwnerID, s.ts(t), s.ts(t), d.Source, d.SourceDetail, paymentInfo, d.SourceURL, d.Location, d.PaperStatus, d.SpaceID, string(d.Sensitivity), d.ExcludeFromAI)
 	if err == nil && d.Location != "" {
 		_ = s.EnsureLocation(ctx, d.Location)
 	}
@@ -483,12 +480,21 @@ func (s *Store) UpdateDocument(ctx context.Context, id string, p DocumentPatch) 
 				return fmt.Errorf("%w: sensitivity must be normal, sensitive or secret", ErrInvalidInput)
 			}
 			col("sensitivity", true, string(lvl))
+			if lvl.Protected() && !p.ExcludeFromAI.Set {
+				// Raising a normal document to sensitive or secret starts excluded.
+				sets = append(sets, "exclude_from_ai = CASE WHEN sensitivity = 'normal' THEN ? ELSE exclude_from_ai END")
+				args = append(args, true)
+			}
 		}
 		if p.DocumentTypeID.Set && p.DocumentTypeID.Value != nil && !p.Sensitivity.Set {
 			// A Kind with a default sensitivity raises (never lowers) the document's level.
 			if lvl := kindDefault(ctx, r, *p.DocumentTypeID.Value); lvl != access.Normal {
 				sets = append(sets, "sensitivity = CASE WHEN sensitivity = 'normal' THEN ? ELSE sensitivity END")
 				args = append(args, string(lvl))
+				if !p.ExcludeFromAI.Set {
+					sets = append(sets, "exclude_from_ai = CASE WHEN sensitivity = 'normal' THEN ? ELSE exclude_from_ai END")
+					args = append(args, true)
+				}
 			}
 		}
 		edit := access.FromContext(ctx).DocEdit("documents")
@@ -570,6 +576,7 @@ type BulkAction struct {
 	PaperStatus     *string // setPaperStatus
 	Sensitivity     string  // setSensitivity
 	SpaceID         *string // setSpace
+	ExcludeFromAI   *bool   // setExcludeFromAi
 }
 
 // BulkUpdate applies a bulk action to live documents and returns how many
@@ -604,7 +611,15 @@ func (s *Store) BulkUpdate(ctx context.Context, b BulkAction) (int, error) {
 			if !ok {
 				return fmt.Errorf("%w: sensitivity must be normal, sensitive or secret", ErrInvalidInput)
 			}
+			if lvl.Protected() {
+				return run(`UPDATE documents SET sensitivity = ?, exclude_from_ai = CASE WHEN sensitivity = 'normal' THEN ? ELSE exclude_from_ai END, updated_at = ?`+live, string(lvl), true, t)
+			}
 			return run(`UPDATE documents SET sensitivity = ?, updated_at = ?`+live, string(lvl), t)
+		case "setExcludeFromAi":
+			if b.ExcludeFromAI == nil {
+				return fmt.Errorf("%w: excludeFromAi required", ErrInvalidInput)
+			}
+			return run(`UPDATE documents SET exclude_from_ai = ?, updated_at = ?`+live, *b.ExcludeFromAI, t)
 		case "setSpace":
 			if b.SpaceID == nil || *b.SpaceID == "" {
 				return fmt.Errorf("%w: spaceId required", ErrInvalidInput)

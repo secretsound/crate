@@ -10,7 +10,6 @@ import VoiceMemoCard from '@/components/ai/VoiceMemoCard.vue'
 import MatchingCard from '@/components/ai/MatchingCard.vue'
 import ModelRoleCard, { type RoleForm } from '@/components/ai/ModelRoleCard.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
-import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import Switch from '@/components/ui/Switch.vue'
@@ -142,11 +141,13 @@ async function save() {
         />
       </div>
 
-      <section class="flex items-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-4 opacity-80" aria-labelledby="ai-vision-title" data-testid="ai-role-vision">
-        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Eye class="size-4" /></div>
+      <section class="flex items-start gap-3 rounded-xl border border-border bg-card p-5 shadow-xs" aria-labelledby="ai-vision-title" data-testid="ai-role-vision">
+        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-text"><Eye class="size-4" aria-hidden="true" /></div>
         <div class="min-w-0 flex-1">
-          <h2 id="ai-vision-title" class="flex items-center gap-2 text-sm font-medium">{{ t('ai.roles.vision.title') }}<Badge variant="outline">{{ t('ai.comingSoon') }}</Badge></h2>
-          <p class="text-xs text-muted-foreground">{{ t('ai.roles.vision.body') }}</p>
+          <h2 id="ai-vision-title" class="text-[15px] font-semibold tracking-tight">{{ t('ai.roles.vision.title') }}</h2>
+          <p class="mt-0.5 text-sm text-muted-foreground">{{ t('ai.roles.vision.body') }}</p>
+          <p class="mt-2 text-sm text-muted-foreground">{{ t('ai.roles.vision.configure') }}</p>
+          <p class="mt-2 text-sm" data-testid="ai-vision-model">{{ form.language.model ? t('ai.roles.vision.usingModel', { model: form.language.model }) : t('ai.roles.vision.noModel') }}</p>
         </div>
       </section>
 

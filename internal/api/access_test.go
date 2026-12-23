@@ -355,7 +355,7 @@ func testAccessMatrixSensitivity(t *testing.T, kind string) {
 	}
 	a.do("GET", "/documents/"+d["sensitive"]+"/content", nil, 403, nil)
 
-	// Sensitive and secret documents are excluded from AI regardless of the flag.
+	// Sensitive and secret documents start excluded from AI.
 	for _, k := range []string{"sensitive", "secret"} {
 		doc, _ := f.e.store.GetDocument(context.Background(), d[k])
 		if !doc.ExcludeFromAI {

@@ -419,3 +419,80 @@ func TestMCPSearchDocuments(t *testing.T) {
 		t.Fatalf("keyword hit should not include a score: %s", text)
 	}
 }
+
+func TestMCPHonorsDocumentExclude(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, "sqlite://"+filepath.Join(t.TempDir(), "crate.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	user := &store.User{Username: "ada", DisplayName: "Ada", Role: store.RoleAdmin}
+	if err := st.CreateUser(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	doc := &store.Document{
+		Title: "Clinic note", OriginalFilename: "clinic.pdf", MimeType: "application/pdf",
+		Checksum: "clinic", Status: store.StatusReady, OriginalKey: "clinic", OwnerID: &user.ID,
+	}
+	if err := st.CreateDocument(ctx, doc); err != nil {
+		t.Fatal(err)
+	}
+	sens := "sensitive"
+	if err := st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{
+		Sensitivity: store.Optional[string]{Set: true, Value: &sens},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveProcessingResult(ctx, doc.ID, store.ProcessingResult{Content: "clinic secret-phrase"}); err != nil {
+		t.Fatal(err)
+	}
+	tok, _, hash := auth.NewAPIToken()
+	if err := st.CreateAPIToken(ctx, &store.APIToken{UserID: user.ID, Name: "read", Prefix: tok[:12], Scope: "read"}, hash); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(Deps{Store: st}))
+	defer srv.Close()
+	call := func(name string, args any) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": args},
+		})
+		req, _ := http.NewRequest(http.MethodPost, srv.URL, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return string(raw)
+	}
+	if got := call("get_document", map[string]any{"documentId": doc.ID}); !strings.Contains(got, "not found") && !strings.Contains(got, `"isError":true`) {
+		t.Fatalf("default MCP should hide sensitive documents: %s", got)
+	}
+	include := false
+	if err := st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{
+		ExcludeFromAI: store.Optional[bool]{Set: true, Value: &include},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("get_document_text", map[string]any{"documentId": doc.ID}); strings.Contains(got, `"isError":true`) || !strings.Contains(got, "clinic secret-phrase") {
+		t.Fatalf("MCP should read a sensitive document that is not excluded: %s", got)
+	}
+	exclude := true
+	if err := st.UpdateDocument(ctx, doc.ID, store.DocumentPatch{
+		ExcludeFromAI: store.Optional[bool]{Set: true, Value: &exclude},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("get_document", map[string]any{"documentId": doc.ID}); !strings.Contains(got, "not found") && !strings.Contains(got, `"isError":true`) {
+		t.Fatalf("explicit exclude should hide the document from MCP: %s", got)
+	}
+}

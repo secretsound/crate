@@ -274,6 +274,7 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 	if err := s.resolvePatchRefs(r.Context(), &patch); err != nil {
 		return err
 	}
+	excludePatched := patch.ExcludeFromAI.Set && patch.ExcludeFromAI.Value != nil
 	if err := s.store.UpdateDocument(r.Context(), id, patch); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound("document")
@@ -291,12 +292,8 @@ func (s *Server) patchDocument(w http.ResponseWriter, r *http.Request) error {
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.update", "document", id, map[string]any{"fields": fields})
 	s.afterAccessChange(r, before, d)
 	s.broker.Document("updated", id)
-	if s.ai != nil && patch.ExcludeFromAI.Set && patch.ExcludeFromAI.Value != nil {
-		if *patch.ExcludeFromAI.Value {
-			_ = s.ai.Forget(r.Context(), id)
-		} else if before == nil || before.ExcludeFromAI {
-			s.ai.EnqueueProcessed(r.Context(), id)
-		}
+	if s.ai != nil && excludePatched {
+		s.syncDocumentAI(r.Context(), before, d)
 	}
 	s.emitDocumentChanged(r, before, d)
 	if p.has("fields") {
@@ -328,7 +325,7 @@ func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) error {
 var validBulkActions = map[string]bool{
 	"delete": true, "move": true, "addTags": true, "removeTags": true, "setCorrespondent": true, "setDocumentType": true,
 	"addEntities": true, "removeEntities": true, "setEntities": true, "setLocation": true, "setPaperStatus": true,
-	"setSensitivity": true, "setSpace": true,
+	"setSensitivity": true, "setSpace": true, "setExcludeFromAi": true,
 }
 
 func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
@@ -344,12 +341,16 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 		PaperStatus     *string  `json:"paperStatus"`
 		Sensitivity     string   `json:"sensitivity"`
 		SpaceID         *string  `json:"spaceId"`
+		ExcludeFromAI   *bool    `json:"excludeFromAi"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		return err
 	}
 	if !validBulkActions[body.Action] {
-		return badRequest("action must be one of delete, move, addTags, removeTags, setCorrespondent, setDocumentType, addEntities, removeEntities, setEntities, setLocation, setPaperStatus, setSensitivity, setSpace")
+		return badRequest("action must be one of delete, move, addTags, removeTags, setCorrespondent, setDocumentType, addEntities, removeEntities, setEntities, setLocation, setPaperStatus, setSensitivity, setSpace, setExcludeFromAi")
+	}
+	if body.Action == "setExcludeFromAi" && body.ExcludeFromAI == nil {
+		return badRequest("excludeFromAi is required")
 	}
 	if len(body.IDs) == 0 {
 		return badRequest("ids is required")
@@ -371,11 +372,13 @@ func (s *Server) bulkDocuments(w http.ResponseWriter, r *http.Request) error {
 		IDs: body.IDs, Action: body.Action, FolderID: emptyToNil(body.FolderID), TagIDs: body.TagIDs, EntityIDs: body.EntityIDs,
 		CorrespondentID: emptyToNil(body.CorrespondentID), DocumentTypeID: emptyToNil(body.DocumentTypeID),
 		Location: body.Location, PaperStatus: body.PaperStatus, Sensitivity: body.Sensitivity, SpaceID: body.SpaceID,
+		ExcludeFromAI: body.ExcludeFromAI,
 	})
 	if err != nil {
 		return err
 	}
 	s.afterBulkAccess(r, body.Action, body.Sensitivity, body.SpaceID, body.IDs)
+	s.afterBulkExclude(r, body.Action, body.IDs)
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "document.bulk_"+body.Action, "document", "", map[string]any{"ids": body.IDs, "updated": n})
 	evType := "updated"
 	if body.Action == "delete" {

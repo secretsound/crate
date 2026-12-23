@@ -164,7 +164,7 @@ func (s *Service) Summarize(ctx context.Context, docID string) (*store.DocumentS
 	if err != nil {
 		return nil, err
 	}
-	if doc.ExcludeFromAI {
+	if s.st.ExcludedFromAI(ctx, doc) {
 		return nil, ErrExcluded
 	}
 	text, err := s.st.GetDocumentContent(ctx, docID)
@@ -188,7 +188,7 @@ func (s *Service) Summarize(ctx context.Context, docID string) (*store.DocumentS
 		return nil, err
 	}
 	// Re-check: the user may have excluded the document while the model ran.
-	if fresh, err := s.st.GetDocument(ctx, docID); err == nil && fresh.ExcludeFromAI {
+	if fresh, err := s.st.GetDocument(ctx, docID); err == nil && s.st.ExcludedFromAI(ctx, fresh) {
 		return nil, ErrExcluded
 	}
 	if err := s.st.SaveDocumentSummary(ctx, docID, summary, facts, cfg.Language.Model); err != nil {
