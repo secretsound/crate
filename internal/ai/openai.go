@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -67,14 +68,38 @@ type oaAssistant struct {
 }
 
 func (m oaAssistant) text() string {
+	cands := m.candidates()
+	if len(cands) == 0 {
+		return ""
+	}
+	return cands[0]
+}
+
+// jsonText prefers whichever field is actually JSON. Reasoning models often
+// leave a fragment in content and the object in reasoning_content.
+func (m oaAssistant) jsonText() string {
+	var first string
+	for _, c := range m.candidates() {
+		if first == "" {
+			first = c
+		}
+		if json.Valid([]byte(extractJSON(c))) {
+			return c
+		}
+	}
+	return first
+}
+
+func (m oaAssistant) candidates() []string {
+	var out []string
 	if s := strings.TrimSpace(textFromRaw(m.Content)); s != "" {
-		return s
+		out = append(out, s)
 	}
 	if s := strings.TrimSpace(m.ReasoningContent); s != "" {
-		return s
+		out = append(out, s)
 	}
 	if s := strings.TrimSpace(m.Reasoning); s != "" {
-		return s
+		out = append(out, s)
 	}
 	var b strings.Builder
 	for _, d := range m.ReasoningDetails {
@@ -85,7 +110,10 @@ func (m oaAssistant) text() string {
 			b.WriteString(t)
 		}
 	}
-	return b.String()
+	if s := strings.TrimSpace(b.String()); s != "" {
+		out = append(out, s)
+	}
+	return out
 }
 
 func textFromRaw(raw json.RawMessage) string {
@@ -119,6 +147,28 @@ func bytesTrim(b []byte) []byte {
 }
 
 func (p OpenAI) Complete(ctx context.Context, c Completion) (string, error) {
+	text, err := p.complete(ctx, c, c.JSON)
+	// Gateways such as Bifrost reject the whole call when json_object mode
+	// gets imperfect JSON, and they do not return the text. Ask once more
+	// without that mode so the reply can be repaired locally.
+	if err != nil && c.JSON && structuredOutputFailed(err) {
+		plain := c
+		plain.JSON = false
+		return p.complete(ctx, plain, true)
+	}
+	return text, err
+}
+
+func structuredOutputFailed(err error) bool {
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) {
+		return false
+	}
+	body := strings.ToLower(httpErr.Body)
+	return strings.Contains(body, "structured_output_failed") || strings.Contains(body, "not return valid json")
+}
+
+func (p OpenAI) complete(ctx context.Context, c Completion, preferJSON bool) (string, error) {
 	if len(c.Images) > 0 {
 		return p.completeVision(ctx, c)
 	}
@@ -151,7 +201,12 @@ func (p OpenAI) Complete(ctx context.Context, c Completion) (string, error) {
 	if len(resp.Choices) == 0 {
 		return "", fmt.Errorf("openai returned no choices")
 	}
-	if text := resp.Choices[0].Message.text(); text != "" {
+	msg := resp.Choices[0].Message
+	text := msg.text()
+	if preferJSON {
+		text = msg.jsonText()
+	}
+	if text != "" {
 		return text, nil
 	}
 	if reason := resp.Choices[0].FinishReason; reason != "" {

@@ -20,12 +20,18 @@ const { t } = useI18n()
 const qc = useQueryClient()
 const settings = useQuery({ queryKey: ['ai-settings'], queryFn: () => ai.settings() })
 
-const emptyRole = (): RoleForm => ({ provider: '', baseUrl: '', model: '', apiKey: '', hasKey: false })
-const toForm = (r: AIRole): RoleForm => ({ provider: r.provider, baseUrl: r.baseUrl, model: r.model, apiKey: '', hasKey: !!r.hasKey })
+const emptyRole = (): RoleForm => ({ provider: '', baseUrl: '', model: '', apiKey: '', hasKey: false, oneAtATime: false })
+const toForm = (r: AIRole): RoleForm => ({
+  provider: r.provider,
+  baseUrl: r.baseUrl,
+  model: r.model,
+  apiKey: '',
+  hasKey: !!r.hasKey,
+  oneAtATime: !!r.oneAtATime,
+})
 
 const form = reactive({
   enabled: false,
-  localOnly: false,
   neighborK: 8,
   embedding: emptyRole(),
   language: emptyRole(),
@@ -46,7 +52,6 @@ watch(
   (cfg) => {
     if (!cfg) return
     form.enabled = cfg.enabled
-    form.localOnly = cfg.localOnly
     form.neighborK = cfg.neighborK || 8
     form.embedding = toForm(cfg.embedding)
     form.language = toForm(cfg.language)
@@ -56,7 +61,13 @@ watch(
   { immediate: true },
 )
 
-const roleBody = (r: RoleForm): Partial<AIRole> => ({ provider: r.provider, baseUrl: r.baseUrl, model: r.model, apiKey: r.apiKey || undefined })
+const roleBody = (r: RoleForm): Partial<AIRole> => ({
+  provider: r.provider,
+  baseUrl: r.baseUrl,
+  model: r.model,
+  apiKey: r.apiKey || undefined,
+  oneAtATime: r.oneAtATime,
+})
 
 /** Matching runs once AI is on and there is a model to work with. */
 const matchingActive = computed(() => {
@@ -69,7 +80,6 @@ async function save() {
   try {
     const body: Partial<AIConfig> = {
       enabled: form.enabled,
-      localOnly: form.localOnly,
       neighborK: form.neighborK,
       embedding: roleBody(form.embedding) as AIRole,
       language: roleBody(form.language) as AIRole,
@@ -107,13 +117,6 @@ async function save() {
             <p class="text-xs text-muted-foreground">{{ t('ai.enabledHint') }}</p>
           </div>
           <Switch v-model="form.enabled" aria-labelledby="ai-enabled-label" data-testid="ai-enabled" />
-        </div>
-        <div class="flex items-center justify-between gap-3 border-t border-border pt-4">
-          <div>
-            <div id="ai-local-label" class="text-sm font-medium">{{ t('ai.localOnly') }}</div>
-            <p class="text-xs text-muted-foreground">{{ t('ai.localOnlyHint') }}</p>
-          </div>
-          <Switch v-model="form.localOnly" aria-labelledby="ai-local-label" data-testid="ai-local-only" />
         </div>
       </section>
 

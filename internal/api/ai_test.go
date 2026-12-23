@@ -64,16 +64,16 @@ func newAIEnv(t *testing.T, kind string) *testEnv {
 }
 
 type aiRole struct {
-	Provider string `json:"provider"`
-	BaseURL  string `json:"baseUrl"`
-	Model    string `json:"model"`
-	HasKey   bool   `json:"hasKey"`
-	APIKey   string `json:"apiKey"`
+	Provider   string `json:"provider"`
+	BaseURL    string `json:"baseUrl"`
+	Model      string `json:"model"`
+	HasKey     bool   `json:"hasKey"`
+	APIKey     string `json:"apiKey"`
+	OneAtATime bool   `json:"oneAtATime"`
 }
 
 type aiSettings struct {
 	Enabled   bool   `json:"enabled"`
-	LocalOnly bool   `json:"localOnly"`
 	Embedding aiRole `json:"embedding"`
 	Language  aiRole `json:"language"`
 	Matching  struct {
@@ -104,7 +104,7 @@ func aiSettingsAPI(t *testing.T, e *testEnv) {
 
 	var got aiSettings
 	e.do("GET", "/ai/settings", nil, 200, &got)
-	if got.Enabled || got.Embedding.Provider != "" || got.Language.Provider != "" {
+	if got.Enabled || got.Embedding.Provider != "" || got.Language.Provider != "" || got.Embedding.OneAtATime || got.Language.OneAtATime {
 		t.Fatalf("defaults = %+v", got)
 	}
 	m := got.Matching
@@ -116,12 +116,12 @@ func aiSettingsAPI(t *testing.T, e *testEnv) {
 	// Two-role payload round trip; keys are write-only.
 	e.do("PUT", "/ai/settings", map[string]any{
 		"enabled":   true,
-		"embedding": map[string]any{"provider": "openai", "baseUrl": "https://emb.example/v1", "model": "emb-small", "apiKey": "sk-emb"},
+		"embedding": map[string]any{"provider": "openai", "baseUrl": "https://emb.example/v1", "model": "emb-small", "apiKey": "sk-emb", "oneAtATime": true},
 		"language":  map[string]any{"provider": "anthropic", "model": "claude-x", "apiKey": "sk-ant"},
 		"matching":  map[string]any{"autoApplyThreshold": 0.9, "suggestThreshold": 0.5, "maxCandidates": 5, "targets": map[string]any{"folders": true}},
 	}, 200, &got)
 	if !got.Enabled || got.Embedding.Provider != "openai" || got.Embedding.Model != "emb-small" || !got.Embedding.HasKey ||
-		got.Language.Provider != "anthropic" || !got.Language.HasKey {
+		got.Language.Provider != "anthropic" || !got.Language.HasKey || !got.Embedding.OneAtATime || got.Language.OneAtATime {
 		t.Fatalf("saved = %+v", got)
 	}
 	if got.Embedding.APIKey != "" || got.Language.APIKey != "" {
@@ -144,6 +144,9 @@ func aiSettingsAPI(t *testing.T, e *testEnv) {
 	if got.Language.Provider != "ollama" || got.Language.Model != "llama3.1" || got.Embedding.Provider != "ollama" || got.Embedding.Model != "nomic-embed-text" {
 		t.Fatalf("legacy mapping = %+v", got)
 	}
+	if got.Language.OneAtATime || got.Embedding.OneAtATime {
+		t.Fatalf("legacy payload turned a queue switch on: %+v", got)
+	}
 	if got.Matching.AutoApplyThreshold != 0.9 {
 		t.Fatalf("legacy payload reset matching: %+v", got.Matching)
 	}
@@ -152,7 +155,17 @@ func aiSettingsAPI(t *testing.T, e *testEnv) {
 	e.do("PUT", "/ai/settings", map[string]any{"embedding": map[string]any{"provider": "anthropic", "model": "x", "apiKey": "k"}}, 400, nil)
 	e.do("PUT", "/ai/settings", map[string]any{"matching": map[string]any{"autoApplyThreshold": 0.4, "suggestThreshold": 0.7}}, 400, nil)
 	e.do("PUT", "/ai/settings", map[string]any{"matching": map[string]any{"autoApplyThreshold": 1.4}}, 400, nil)
-	e.do("PUT", "/ai/settings", map[string]any{"localOnly": true, "language": map[string]any{"provider": "anthropic", "model": "x", "apiKey": "k"}}, 409, nil)
+	saved := e.do("PUT", "/ai/settings", map[string]any{
+		"localOnly": true,
+		"language":  map[string]any{"provider": "anthropic", "model": "claude-x", "apiKey": "k", "oneAtATime": true},
+	}, 200, &got)
+	body, _ := io.ReadAll(saved.Body)
+	if strings.Contains(string(body), "localOnly") {
+		t.Fatalf("localOnly was returned: %s", body)
+	}
+	if got.Language.Provider != "anthropic" || !got.Language.OneAtATime || got.Embedding.OneAtATime {
+		t.Fatalf("cloud language model = %+v embedding = %+v", got.Language, got.Embedding)
+	}
 
 	// Connection test of one role with unsaved values, against a fake local Ollama.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

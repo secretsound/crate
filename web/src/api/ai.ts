@@ -62,6 +62,8 @@ export interface AIRole {
   model: string
   hasKey?: boolean
   apiKey?: string
+  /** When on, calls that use this model wait so only one runs at a time. */
+  oneAtATime: boolean
 }
 
 export interface AIMatchTargets {
@@ -83,7 +85,6 @@ export interface AIMatching {
 
 export interface AIConfig {
   enabled: boolean
-  localOnly: boolean
   /** Matching model: embeddings for search, similarity and automatic matching. */
   embedding: AIRole
   /** Assistant model: Ask, metadata extraction and the matching fallback. */

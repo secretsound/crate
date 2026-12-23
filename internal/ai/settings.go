@@ -36,9 +36,6 @@ var ErrDisabled = errors.New("ai is off")
 // ErrNoLanguage means no language (chat) model is configured.
 var ErrNoLanguage = errors.New("no language model is configured")
 
-// ErrCloudRefused means local-only mode blocked a cloud provider.
-var ErrCloudRefused = errors.New("local-only mode refuses cloud providers")
-
 // Role is one model's provider settings. The API key is write-only: it is
 // accepted on save, encrypted, and never returned (HasKey reports it).
 type Role struct {
@@ -49,6 +46,10 @@ type Role struct {
 	Model    string `json:"model"`
 	APIKey   string `json:"apiKey,omitempty"`
 	HasKey   bool   `json:"hasKey"`
+	// OneAtATime makes calls that use this role wait on a single slot, so a
+	// local model is not asked to run two requests at once. Off by default:
+	// the address of the server is not used to guess.
+	OneAtATime bool `json:"oneAtATime"`
 }
 
 // Configured reports whether the role has a provider chosen.
@@ -100,9 +101,9 @@ func DefaultMatching() Matching {
 }
 
 // Config is the public AI configuration. API keys are never included.
+// A leftover localOnly key in stored settings is ignored.
 type Config struct {
-	Enabled   bool `json:"enabled"`
-	LocalOnly bool `json:"localOnly"`
+	Enabled bool `json:"enabled"`
 	// Embedding is the "matching model": semantic search, the similarity
 	// graph, and automatic matching of tags, entities, senders, kinds, folders.
 	Embedding Role `json:"embedding"`
@@ -199,37 +200,13 @@ func (c Config) Validate() error {
 	if m.SuggestThreshold > m.AutoApplyThreshold {
 		return fmt.Errorf("the suggest threshold cannot be above the auto-apply threshold")
 	}
-	return c.checkLocal()
-}
-
-func (r Role) checkLocal() error {
-	switch r.Provider {
-	case providerAnthropic:
-		return ErrCloudRefused
-	case providerOpenAI, providerOllama:
-		if !IsLocalURL(r.BaseURL) {
-			return ErrCloudRefused
-		}
-	}
 	return nil
-}
-
-// checkLocal refuses cloud endpoints while local-only mode is on.
-func (c Config) checkLocal() error {
-	if !c.LocalOnly {
-		return nil
-	}
-	if err := c.Embedding.checkLocal(); err != nil {
-		return err
-	}
-	return c.Language.checkLocal()
 }
 
 // --- legacy single-provider shape ---
 
 type legacyConfig struct {
 	Enabled   bool   `json:"enabled"`
-	LocalOnly bool   `json:"localOnly"`
 	Provider  string `json:"provider"`
 	NeighborK int    `json:"neighborK"`
 	Ollama    struct {
@@ -253,7 +230,7 @@ type legacyConfig struct {
 // the old code embedded with, so stored vectors stay valid.
 func (l legacyConfig) upgrade() Config {
 	cfg := DefaultConfig()
-	cfg.Enabled, cfg.LocalOnly = l.Enabled, l.LocalOnly
+	cfg.Enabled = l.Enabled
 	if l.NeighborK > 0 {
 		cfg.NeighborK = l.NeighborK
 	}
@@ -284,7 +261,8 @@ func (l legacyConfig) upgrade() Config {
 	return cfg.normalized()
 }
 
-// parseStored reads the persisted config in either shape.
+// parseStored reads the persisted config in either shape. A leftover
+// localOnly key is ignored so an older database still loads.
 func parseStored(raw []byte) (cfg Config, legacy bool, err error) {
 	var head struct {
 		Version int `json:"version"`
@@ -331,11 +309,8 @@ func ParseUpdate(cur Config, body []byte) (Config, error) {
 			return cur, fmt.Errorf("enabled: %w", err)
 		}
 	}
-	if v, ok := raw["localOnly"]; ok {
-		if err := json.Unmarshal(v, &next.LocalOnly); err != nil {
-			return cur, fmt.Errorf("localOnly: %w", err)
-		}
-	}
+	// localOnly is a removed setting. Older clients may still send it.
+	// Ignore it so a save is not rejected and cloud providers stay allowed.
 	if v, ok := raw["neighborK"]; ok {
 		_ = json.Unmarshal(v, &next.NeighborK)
 	}
@@ -616,16 +591,27 @@ func (s *Service) roleSecret(all map[string]json.RawMessage, role string, r Role
 
 // --- providers ---
 
-func (s *Service) roleProvider(r Role, key string) (Provider, error) {
+// roleProvider builds the client for one model role. When that role's
+// one-at-a-time switch is on, calls wait on the role's slot. The switch is
+// the only gate: the provider name and base URL are not inspected.
+func (s *Service) roleProvider(role string, r Role, key string) (Provider, error) {
+	var p Provider
 	switch r.Provider {
 	case providerOllama:
-		return Ollama{BaseURL: r.BaseURL, Model: r.Model, Client: s.http}, nil
+		p = Ollama{BaseURL: r.BaseURL, Model: r.Model, Client: s.http}
 	case providerOpenAI:
-		return OpenAI{BaseURL: r.BaseURL, APIKey: key, Model: r.Model, Client: s.http}, nil
+		p = OpenAI{BaseURL: r.BaseURL, APIKey: key, Model: r.Model, Client: s.http}
 	case providerAnthropic:
-		return Anthropic{APIKey: key, Model: r.Model, Client: s.http}, nil
+		p = Anthropic{APIKey: key, Model: r.Model, Client: s.http}
+	default:
+		return nil, errors.New("no provider is chosen")
 	}
-	return nil, errors.New("no provider is chosen")
+	if r.OneAtATime {
+		if q := s.roleSlot(role); q != nil {
+			p = queuedProvider{inner: p, q: q}
+		}
+	}
+	return p, nil
 }
 
 // chatter returns the language model provider.
@@ -646,22 +632,12 @@ func (s *Service) chatter(ctx context.Context) (Provider, Config, error) {
 	if cfg.Language.Model == "" {
 		return nil, cfg, fmt.Errorf("language model is not set")
 	}
-	if err := cfg.Language.localCheck(cfg.LocalOnly); err != nil {
-		return nil, cfg, err
-	}
 	all, err := s.st.GetSettings(ctx)
 	if err != nil {
 		return nil, cfg, err
 	}
-	p, err := s.roleProvider(cfg.Language, s.roleSecret(all, RoleLanguage, cfg.Language))
+	p, err := s.roleProvider(RoleLanguage, cfg.Language, s.roleSecret(all, RoleLanguage, cfg.Language))
 	return p, cfg, err
-}
-
-func (r Role) localCheck(localOnly bool) error {
-	if !localOnly {
-		return nil
-	}
-	return r.checkLocal()
 }
 
 // embedder returns the matching model provider and its model name.
@@ -679,14 +655,11 @@ func (s *Service) embedder(ctx context.Context) (Provider, string, error) {
 	if !cfg.Embedding.Configured() || cfg.Embedding.Model == "" {
 		return nil, "", ErrNoEmbeddings
 	}
-	if err := cfg.Embedding.localCheck(cfg.LocalOnly); err != nil {
-		return nil, "", err
-	}
 	all, err := s.st.GetSettings(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	p, err := s.roleProvider(cfg.Embedding, s.roleSecret(all, RoleEmbedding, cfg.Embedding))
+	p, err := s.roleProvider(RoleEmbedding, cfg.Embedding, s.roleSecret(all, RoleEmbedding, cfg.Embedding))
 	if err != nil {
 		return nil, "", err
 	}
@@ -733,9 +706,6 @@ func (s *Service) TestRole(ctx context.Context, role string, override *Role) (Te
 	if r.Model == "" {
 		return TestResult{}, errors.New("enter a model name first")
 	}
-	if err := r.localCheck(cfg.LocalOnly); err != nil {
-		return TestResult{}, err
-	}
 	if key == "" {
 		all, err := s.st.GetSettings(ctx)
 		if err != nil {
@@ -743,7 +713,7 @@ func (s *Service) TestRole(ctx context.Context, role string, override *Role) (Te
 		}
 		key = s.roleSecret(all, role, r)
 	}
-	p, err := s.roleProvider(r, key)
+	p, err := s.roleProvider(role, r, key)
 	if err != nil {
 		return TestResult{}, err
 	}

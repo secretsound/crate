@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Check, ChevronLeft, ChevronRight, Inbox, Trash2 } from '@lucide/vue'
+import { PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { onKeyStroke } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as api from '@/api'
 import Button from '@/components/ui/Button.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import PopoverContent from '@/components/ui/PopoverContent.vue'
 import Spinner from '@/components/ui/Spinner.vue'
 import PickerPopover from '@/components/common/PickerPopover.vue'
 import PdfViewer from '@/components/documents/PdfViewer.vue'
@@ -13,10 +15,13 @@ import ImageViewer from '@/components/documents/ImageViewer.vue'
 import PageStrip from '@/components/documents/PageStrip.vue'
 import SuggestionChips from '@/components/ai/SuggestionChips.vue'
 import CustomFields from '@/components/documents/CustomFields.vue'
+import MetaField from '@/components/documents/MetaField.vue'
+import TagPill from '@/components/documents/TagPill.vue'
+import { useDocLookups } from '@/components/documents/useDocLookups'
 import { useDocumentTypeOptions, useFolderOptions, useTagOptions } from '@/composables/usePickerOptions'
 import { trashDocuments, updateDocument } from '@/composables/useDocumentActions'
 import { useIsMobile } from '@/composables/useBreakpoints'
-import { isImage, isPdf } from '@/lib/format'
+import { formatRelative, isImage, isPdf } from '@/lib/format'
 import { notify, notifyError } from '@/lib/notify'
 import {
   applyBlankSuggestion,
@@ -28,6 +33,7 @@ import {
   type PagePlan,
 } from '@/lib/page-edit'
 import { isTypingTarget } from '@/lib/utils'
+import ReviewQueue from '@/components/inbox/ReviewQueue.vue'
 import { queryClient, useDocumentList, usePages } from '@/queries'
 import EntityPicker from '@/components/common/EntityPicker.vue'
 import EntityChips from '@/components/documents/EntityChips.vue'
@@ -35,20 +41,22 @@ import { docEntityIds } from '@/lib/entities'
 import { invalidateDocumentData } from '@/queries/cache'
 import { qk } from '@/queries/keys'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const look = useDocLookups()
 const isMobile = useIsMobile()
 const list = useDocumentList(() => ({ needsReview: true, sort: '-createdAt' }))
 const docs = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
 const total = computed(() => list.data.value?.pages[0]?.total ?? docs.value.length)
 const index = ref(0)
 const current = computed(() => docs.value[index.value])
-const pages = usePages(() => current.value?.id)
+const pages = usePages(() => (isMobile.value ? undefined : current.value?.id))
 const plan = ref<PagePlan | null>(null)
 const baseline = ref<PagePlan | null>(null)
 const saving = ref(false)
 const tagsOpen = ref(false)
 const folderOpen = ref(false)
-const dragX = ref(0)
+const queueOpen = ref(false)
+const pagesOpen = ref(false)
 const folderOptions = useFolderOptions()
 const tagOptions = useTagOptions()
 const typeOptions = useDocumentTypeOptions()
@@ -81,6 +89,16 @@ const viewer = computed<'pdf' | 'image' | 'none'>(() => {
 const dirty = computed(() => (plan.value && baseline.value ? isDirty(plan.value, baseline.value) : false))
 const blank = computed(() => (plan.value ? hasBlankSeparators(plan.value) : false))
 const position = computed(() => (docs.value.length ? `${index.value + 1} / ${total.value}` : ''))
+const showStrip = computed(() => pagesOpen.value || dirty.value)
+const tags = computed(() => (current.value ? (look.card(current.value).tags ?? []) : []))
+
+watch(
+  () => ({ id: current.value?.id, n: pages.data.value?.length }),
+  (cur, prev) => {
+    if (!cur.id) return
+    if (cur.id !== prev?.id || (prev?.n == null && (cur.n ?? 0) > 1)) pagesOpen.value = (cur.n ?? 0) > 1
+  },
+)
 
 async function refresh(id?: string) {
   if (id) {
@@ -137,7 +155,7 @@ function applyBlank() {
 }
 
 onKeyStroke(['j', 'J', 'k', 'K', 'e', 'E', 't', 'T', 'f', 'F'], (e) => {
-  if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+  if (isMobile.value || isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
   const key = e.key.toLowerCase()
   if (key === 'j') index.value = Math.min(docs.value.length - 1, index.value + 1)
   else if (key === 'k') index.value = Math.max(0, index.value - 1)
@@ -147,39 +165,46 @@ onKeyStroke(['j', 'J', 'k', 'K', 'e', 'E', 't', 'T', 'f', 'F'], (e) => {
   else return
   e.preventDefault()
 })
-
-let originX = 0
-function pointerDown(e: PointerEvent) {
-  originX = e.clientX
-  dragX.value = 0
-}
-function pointerMove(e: PointerEvent) {
-  if (!originX) return
-  dragX.value = e.clientX - originX
-}
-function pointerUp() {
-  if (dragX.value > 96) void markDone()
-  else if (dragX.value < -96) trash()
-  dragX.value = 0
-  originX = 0
-}
 </script>
 
 <template>
-  <div data-testid="inbox" class="flex h-full min-h-0 flex-col">
-    <header class="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+  <ReviewQueue v-if="isMobile" />
+  <div v-else data-testid="inbox" class="flex h-full min-h-0 flex-col">
+    <header class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
       <div class="min-w-0">
         <h1 class="truncate text-[15px] font-semibold tracking-tight">{{ t('inbox.title') }}</h1>
-        <p class="text-xs text-muted-foreground">{{ t('inbox.subtitle') }}</p>
+        <p class="truncate text-xs text-muted-foreground">{{ docs.length ? t('inbox.subtitle') : t('inbox.emptyBody') }}</p>
       </div>
-      <div class="flex items-center gap-1">
-        <span class="px-2 text-xs tabular text-muted-foreground">{{ position }}</span>
+      <div v-if="current" class="flex shrink-0 items-center gap-1">
+        <PopoverRoot v-model:open="queueOpen">
+          <PopoverTrigger
+            class="rounded-md px-2 py-1 text-xs text-muted-foreground tabular hover:bg-hover"
+            :aria-label="t('inbox.title')"
+          >
+            {{ position }}
+          </PopoverTrigger>
+          <PopoverContent align="end" class="max-h-80 w-72 overflow-y-auto p-1">
+            <button
+              v-for="(doc, i) in docs"
+              :key="doc.id"
+              type="button"
+              class="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-hover"
+              :class="i === index && 'bg-primary-soft text-primary-text'"
+              @click="index = i; queueOpen = false"
+            >
+              <span class="line-clamp-2 text-[13px] font-medium">{{ doc.title || doc.originalFilename }}</span>
+              <span class="text-[11px] text-muted-foreground">{{ formatRelative(doc.createdAt, locale) }}</span>
+            </button>
+          </PopoverContent>
+        </PopoverRoot>
         <Button variant="ghost" size="icon" :aria-label="t('inbox.previous')" :disabled="index === 0" @click="index--">
           <ChevronLeft />
         </Button>
         <Button variant="ghost" size="icon" :aria-label="t('inbox.next')" :disabled="index >= docs.length - 1" @click="index++">
           <ChevronRight />
         </Button>
+        <Button variant="ghost" size="icon" :aria-label="t('actions.delete')" @click="trash"><Trash2 /></Button>
+        <Button size="sm" data-testid="inbox-done" @click="markDone"><Check /> {{ t('inbox.markReviewed') }}</Button>
       </div>
     </header>
 
@@ -190,33 +215,23 @@ function pointerUp() {
       :description="t('inbox.emptyBody')"
       class="m-auto"
     />
-    <div v-else-if="current" class="grid min-h-0 flex-1 overflow-y-auto md:overflow-hidden md:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_20rem]">
-      <aside class="hidden min-h-0 flex-col overflow-y-auto border-r border-border md:flex" data-testid="inbox-list">
+    <div v-else-if="current" class="flex min-h-0 flex-1 flex-col overflow-y-auto md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:overflow-hidden xl:grid-cols-[14rem_minmax(0,1fr)_20rem]">
+      <aside class="hidden min-h-0 flex-col overflow-y-auto border-r border-border xl:flex" data-testid="inbox-list">
         <button
           v-for="(doc, i) in docs"
           :key="doc.id"
           type="button"
-          :class="i === index ? 'bg-primary-soft text-primary-text' : 'hover:bg-hover'"
-          class="truncate px-3 py-2 text-left text-[13px]"
+          class="flex flex-col items-start gap-0.5 border-l-2 px-3 py-2 text-left"
+          :class="i === index ? 'border-primary bg-primary-soft' : 'border-transparent hover:bg-hover'"
           @click="index = i"
         >
-          {{ doc.title || doc.originalFilename }}
+          <span class="line-clamp-2 text-[13px] font-medium" :class="i === index && 'text-primary-text'">{{ doc.title || doc.originalFilename }}</span>
+          <span class="text-[11px] text-muted-foreground">{{ formatRelative(doc.createdAt, locale) }}</span>
         </button>
       </aside>
 
-      <div class="flex min-h-[28rem] min-w-0 flex-col md:min-h-0">
-        <div
-          data-testid="inbox-preview"
-          class="relative min-h-0 flex-1 bg-muted/40"
-          :style="isMobile ? { transform: `translateX(${dragX}px)` } : undefined"
-          @pointerdown="isMobile && pointerDown($event)"
-          @pointermove="isMobile && pointerMove($event)"
-          @pointerup="isMobile && pointerUp()"
-          @pointercancel="pointerUp"
-        >
-          <p v-if="isMobile" class="pointer-events-none absolute inset-x-0 top-2 text-center text-[11px] text-muted-foreground">
-            {{ t('inbox.swipeHint') }}
-          </p>
+      <div class="flex min-h-[45vh] min-w-0 flex-col md:min-h-0 md:overflow-hidden">
+        <div data-testid="inbox-preview" class="relative min-h-0 flex-1 bg-muted/40">
           <PdfViewer v-if="viewer === 'pdf'" :key="current.id" :src="api.documents.previewUrl(current.id)" />
           <ImageViewer v-else-if="viewer === 'image'" :src="api.documents.previewUrl(current.id)" :alt="current.title" />
           <EmptyState v-else :icon="Inbox" :title="current.title" class="h-full" />
@@ -231,44 +246,69 @@ function pointerUp() {
         </div>
 
         <div class="border-t border-border bg-surface">
-          <div v-if="pages.isPending.value" class="flex h-24 items-center justify-center"><Spinner /></div>
+          <div v-if="showStrip && pages.isPending.value" class="flex h-16 items-center justify-center"><Spinner /></div>
           <PageStrip
-            v-else-if="plan && plan.pages.length"
+            v-else-if="showStrip && plan && plan.pages.length"
             :doc-id="current.id"
             :plan="plan"
-            :can-merge="index < docs.length - 1"
+            :can-merge="false"
             @change="plan = $event"
-            @merge-document="mergeDocument"
           />
-          <p v-else class="px-3 py-4 text-xs text-muted-foreground">{{ t('inbox.noPages') }}</p>
-          <div class="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-            <p class="hidden text-[11px] text-muted-foreground sm:block">{{ t('inbox.keyboardHint') }}</p>
+          <div class="flex items-center justify-between gap-2 px-3 py-2">
+            <button
+              v-if="plan?.pages.length"
+              type="button"
+              class="text-xs font-medium text-muted-foreground hover:text-foreground"
+              @click="pagesOpen = !showStrip"
+            >
+              {{ t('inbox.pageCount', { count: plan.pages.length }, plan.pages.length) }}
+              <span class="text-primary-text"> · {{ showStrip ? t('inbox.hidePages') : t('inbox.showPages') }}</span>
+            </button>
+            <p v-else class="text-xs text-muted-foreground">{{ pages.isPending.value ? '' : t('inbox.noPages') }}</p>
             <div class="ml-auto flex gap-2">
-              <Button variant="outline" size="sm" :disabled="!dirty || saving" :loading="saving" @click="savePages">{{ t('inbox.savePages') }}</Button>
-              <Button size="sm" @click="markDone"><Check /> {{ t('inbox.markReviewed') }}</Button>
-              <Button variant="ghost" size="icon" :aria-label="t('actions.delete')" @click="trash"><Trash2 /></Button>
+              <Button v-if="index < docs.length - 1" variant="outline" size="sm" @click="mergeDocument">{{ t('inbox.mergeDoc') }}</Button>
+              <Button v-if="dirty" size="sm" :loading="saving" @click="savePages">{{ t('inbox.savePages') }}</Button>
             </div>
           </div>
         </div>
       </div>
 
-      <aside class="flex min-h-0 flex-col gap-4 overflow-y-auto border-t border-border p-4 xl:border-t-0 xl:border-l" data-testid="inbox-form">
-        <h2 class="text-xs font-medium text-muted-foreground">{{ t('inbox.file') }}</h2>
-        <SuggestionChips v-if="!current.excludeFromAi" :document-id="current.id" />
-        <PickerPopover v-model:open="folderOpen" :model-value="current.folderId" :options="folderOptions" :label="t('picker.selectFolder')" allow-clear @change="updateDocument(current.id, { folderId: ($event as string | null) ?? null })">
-          <span class="truncate">{{ t('terms.folder') }}</span>
-        </PickerPopover>
-        <PickerPopover v-model:open="tagsOpen" :model-value="current.tagIds" :options="tagOptions" :label="t('picker.selectTags')" multiple @change="updateDocument(current.id, { tagIds: ($event as string[]) ?? [] })">
-          <span class="truncate">{{ t('terms.tags') }}</span>
-        </PickerPopover>
-        <PickerPopover :model-value="current.documentTypeId" :options="typeOptions" :label="t('picker.selectKind')" allow-clear @change="updateDocument(current.id, { documentTypeId: ($event as string | null) ?? null })">
-          <span class="truncate">{{ t('terms.kind') }}</span>
-        </PickerPopover>
-        <EntityPicker :model-value="docEntityIds(current)" :label="t('entities.select')" @change="updateDocument(current.id, { entityIds: $event })">
-          <span class="shrink-0">{{ t('document.entities') }}</span>
-          <EntityChips :ids="docEntityIds(current)" :max="3" class="min-w-0 flex-1 justify-end" />
-        </EntityPicker>
-        <CustomFields :doc="current" />
+      <aside class="flex shrink-0 flex-col border-t border-border md:h-full md:min-h-0 md:overflow-hidden md:border-t-0 md:border-l" data-testid="inbox-form">
+        <div class="border-b border-border px-4 py-3">
+          <p class="text-xs font-medium text-muted-foreground">{{ t('inbox.file') }}</p>
+          <h2 class="mt-0.5 line-clamp-2 text-sm font-semibold">{{ current.title || current.originalFilename }}</h2>
+          <p class="mt-1 text-[11px] text-muted-foreground">{{ t('inbox.keyboardHint') }}</p>
+        </div>
+        <div class="flex flex-col gap-3 p-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
+          <SuggestionChips v-if="!current.excludeFromAi" :document-id="current.id" />
+          <MetaField :label="t('terms.folder')">
+            <PickerPopover v-model:open="folderOpen" :model-value="current.folderId" :options="folderOptions" :label="t('picker.selectFolder')" allow-clear @change="updateDocument(current.id, { folderId: ($event as string | null) ?? null })">
+              <span v-if="look.folder(current)" class="truncate">{{ look.folder(current) }}</span>
+              <span v-else class="text-subtle-foreground">{{ t('common.none') }}</span>
+            </PickerPopover>
+          </MetaField>
+          <MetaField :label="t('terms.tags')">
+            <PickerPopover v-model:open="tagsOpen" :model-value="current.tagIds" :options="tagOptions" :label="t('picker.selectTags')" multiple @change="updateDocument(current.id, { tagIds: ($event as string[]) ?? [] })">
+              <span v-if="tags.length" class="flex min-w-0 flex-wrap gap-1">
+                <TagPill v-for="tag in tags" :key="tag.id" :name="tag.name" :color="tag.color" />
+              </span>
+              <span v-else class="text-subtle-foreground">{{ t('common.none') }}</span>
+            </PickerPopover>
+          </MetaField>
+          <MetaField :label="t('terms.kind')">
+            <PickerPopover :model-value="current.documentTypeId" :options="typeOptions" :label="t('picker.selectKind')" allow-clear @change="updateDocument(current.id, { documentTypeId: ($event as string | null) ?? null })">
+              <span v-if="look.documentType(current)" class="truncate">{{ look.documentType(current) }}</span>
+              <span v-else class="text-subtle-foreground">{{ t('common.none') }}</span>
+            </PickerPopover>
+          </MetaField>
+          <MetaField :label="t('document.entities')">
+            <EntityPicker :model-value="docEntityIds(current)" :label="t('entities.select')" @change="updateDocument(current.id, { entityIds: $event })">
+              <EntityChips v-if="docEntityIds(current).length" :ids="docEntityIds(current)" :max="3" class="min-w-0" />
+              <span v-else class="text-subtle-foreground">{{ t('common.none') }}</span>
+            </EntityPicker>
+          </MetaField>
+          <CustomFields :doc="current" />
+        </div>
       </aside>
     </div>
     <div v-else class="flex flex-1 items-center justify-center"><Spinner /></div>

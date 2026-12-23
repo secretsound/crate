@@ -118,14 +118,10 @@ func TestServiceVisionOCRRespectsSwitches(t *testing.T) {
 		t.Fatalf("completion = %+v", fake.last)
 	}
 
-	cfg.LocalOnly = true
-	if err := svc.SaveConfig(ctx, cfg); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.AllowRemote(ctx, "https://ocr.example.com/x"); err == nil {
-		t.Fatal("local-only must refuse a public OCR endpoint")
+	if err := svc.AllowRemote(ctx, "https://ocr.example.com/x"); err != nil {
+		t.Fatalf("a configured address must be allowed: %v", err)
 	}
 	if err := svc.AllowRemote(ctx, "http://127.0.0.1:9000/x"); err != nil {
-		t.Fatalf("local endpoint should be allowed: %v", err)
+		t.Fatalf("a local address must be allowed: %v", err)
 	}
 }

@@ -337,8 +337,7 @@ type VisionClient interface {
 // OCRBackends connect the optional engines. Everything may be nil.
 type OCRBackends struct {
 	Vision VisionClient
-	// AllowRemote returns an error when a document must not go to url
-	// (local-only mode).
+	// AllowRemote returns an error when a document must not be sent to url.
 	AllowRemote func(ctx context.Context, url string) error
 	// RemoteToken returns the bearer token for the remote endpoint.
 	RemoteToken func(ctx context.Context) string

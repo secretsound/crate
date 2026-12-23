@@ -56,6 +56,16 @@ func TestParseFacts(t *testing.T) {
 	if _, _, err := parseFacts("not json"); err == nil {
 		t.Fatal("bad JSON should be an error")
 	}
+	// Quotes copied from the page, a thousands separator, and a missing comma
+	// are what smaller models emit for a chart full of amounts.
+	messy := `{"summary":"Weight is 12.3 pounds. He said "fine".","facts":[{"label":"Low total","value":1,147.86}{"label":"High total","value":"$1,591.51"}]}`
+	sum, facts, err = parseFacts(messy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum != `Weight is 12.3 pounds. He said "fine".` || len(facts) != 2 || facts[0].Value != "1147.86" || facts[1].Value != "$1,591.51" {
+		t.Fatalf("repaired = %q %+v", sum, facts)
+	}
 }
 
 func TestExtractionHint(t *testing.T) {

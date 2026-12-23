@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/crate-docs/crate/internal/events"
+	"github.com/crate-docs/crate/internal/gate"
 	"github.com/crate-docs/crate/internal/jobs"
 	"github.com/crate-docs/crate/internal/search"
 	"github.com/crate-docs/crate/internal/secrets"
@@ -52,6 +53,8 @@ type Service struct {
 	means  meansCache
 	// lowRes disables automatic AI jobs (CRATE_LOW_RESOURCE).
 	lowRes bool
+	// roleSlots serializes a role's calls when that role's switch is on.
+	roleSlots map[string]*gate.Gate
 
 	// Test seams: when set they replace the configured providers.
 	testEmb      Provider
@@ -66,6 +69,7 @@ func New(st *store.Store, box *secrets.Box, log *slog.Logger) *Service {
 	}
 	s := &Service{
 		st: st, box: box, log: log,
+		roleSlots: newRoleSlots(),
 		http: &http.Client{
 			Timeout: 90 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -218,7 +222,7 @@ func (s *Service) Search(ctx context.Context, raw, mode, folderID, tagID string,
 		var vector []store.SearchHit
 		if strings.TrimSpace(raw) != "" {
 			vector, err = s.semanticHits(ctx, raw, folderID, tagID, kwLimit)
-			if err != nil && !errors.Is(err, ErrDisabled) && !errors.Is(err, ErrNoEmbeddings) && !errors.Is(err, ErrCloudRefused) {
+			if err != nil && !errors.Is(err, ErrDisabled) && !errors.Is(err, ErrNoEmbeddings) {
 				s.log.Debug("hybrid semantic leg skipped", "err", err)
 			}
 			if err != nil {

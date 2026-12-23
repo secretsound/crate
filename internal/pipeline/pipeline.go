@@ -318,7 +318,9 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 		return err
 	}
 	p.fingerprint(ctx, log, doc, firstImg, res.Content)
-	if first, err := p.store.EnsureOriginalVersion(ctx, doc); err == nil && first {
+	// The first successful run is when a new arrival enters the inbox.
+	// An MCP upload was filed on purpose, so it stays out.
+	if first, err := p.store.EnsureOriginalVersion(ctx, doc); err == nil && first && !mcpUpload(doc) {
 		_, _ = p.store.SetNeedsReview(ctx, []string{doc.ID}, true)
 	}
 	plog("info", events.StageDone, fmt.Sprintf("done: %d pages, %d characters of text", len(pages), len(res.Content)))
@@ -327,6 +329,18 @@ func (p *Processor) Handle(ctx context.Context, job *store.Job) error {
 	p.broker.Emit(events.DomainEvent{Type: events.DocumentProcessed, DocumentID: doc.ID, Source: doc.Source})
 	log.Info("document processed", "chars", len(res.Content), "archive", res.ArchiveKey != nil, "thumbnail", res.ThumbnailKey != nil, "pages", len(pages))
 	return nil
+}
+
+// mcpUpload reports a document created by the built-in MCP server.
+// The tool records source api and source detail mcp. A ZIP unpack or
+// barcode split keeps that detail and appends a suffix ("mcp taxes.zip",
+// "mcp · split 1/2"); those files were filed the same way.
+func mcpUpload(doc *store.Document) bool {
+	if doc == nil || doc.Source != "api" {
+		return false
+	}
+	const detail = "mcp"
+	return doc.SourceDetail == detail || strings.HasPrefix(doc.SourceDetail, detail+" ")
 }
 
 // HandleFailure is the jobs.FailureHook for JobType.

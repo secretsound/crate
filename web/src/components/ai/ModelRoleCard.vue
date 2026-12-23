@@ -6,6 +6,7 @@ import { ai, type AIProvider, type AIRoleName } from '@/api/ai'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import Label from '@/components/ui/Label.vue'
+import Switch from '@/components/ui/Switch.vue'
 import { errorMessage } from '@/lib/notify'
 
 export interface RoleForm {
@@ -14,6 +15,7 @@ export interface RoleForm {
   model: string
   apiKey: string
   hasKey: boolean
+  oneAtATime: boolean
 }
 
 const props = defineProps<{
@@ -52,6 +54,10 @@ function patch(change: Partial<RoleForm>) {
   result.value = null
 }
 
+function setQueue(on: boolean) {
+  form.value = { ...form.value, oneAtATime: on }
+}
+
 async function test() {
   testing.value = true
   result.value = null
@@ -61,6 +67,7 @@ async function test() {
       baseUrl: form.value.baseUrl,
       model: form.value.model,
       apiKey: form.value.apiKey || undefined,
+      oneAtATime: form.value.oneAtATime,
     })
     const r = res.results[0]
     const parts = [t('ai.testOk', { provider: r?.provider ?? res.provider })]
@@ -135,6 +142,20 @@ const selectClass =
           />
         </div>
       </template>
+    </div>
+
+    <div class="mt-4 flex items-center justify-between gap-3 border-t border-border pt-4">
+      <div>
+        <div :id="id('queue-label')" class="text-sm font-medium">{{ t('ai.oneAtATime') }}</div>
+        <p class="text-xs text-muted-foreground">{{ t('ai.oneAtATimeHint') }}</p>
+      </div>
+      <Switch
+        :id="id('queue')"
+        :model-value="form.oneAtATime"
+        :aria-labelledby="id('queue-label')"
+        :data-testid="`ai-${role}-queue`"
+        @update:model-value="setQueue($event === true)"
+      />
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-3">

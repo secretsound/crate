@@ -3,7 +3,6 @@ package ai
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 
@@ -45,8 +44,11 @@ func TestLegacyOllamaMapsToBothRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Enabled || !cfg.LocalOnly {
-		t.Fatalf("switches lost: %+v", cfg)
+	if !cfg.Enabled {
+		t.Fatalf("enabled lost: %+v", cfg)
+	}
+	if cfg.Language.OneAtATime || cfg.Embedding.OneAtATime {
+		t.Fatalf("queue switches must default off: %+v / %+v", cfg.Language, cfg.Embedding)
 	}
 	if cfg.Language.Provider != "ollama" || cfg.Language.Model != "llama3.1" {
 		t.Fatalf("language = %+v", cfg.Language)
@@ -172,6 +174,15 @@ func TestParseUpdatePartialTwoRolePayloadKeepsTheRest(t *testing.T) {
 	if got.Language.BaseURL != defaultOpenAIURL {
 		t.Fatalf("language url = %q", got.Language.BaseURL)
 	}
+	cur.Language.OneAtATime = true
+	got, err = ParseUpdate(cur, []byte(`{"language":{"model":"llama3.2"}}`))
+	if err != nil || !got.Language.OneAtATime || got.Language.Model != "llama3.2" {
+		t.Fatalf("omitted switch: %+v %v", got.Language, err)
+	}
+	got, err = ParseUpdate(got, []byte(`{"localOnly":true,"language":{"oneAtATime":false}}`))
+	if err != nil || got.Language.OneAtATime || got.Language.Model != "llama3.2" {
+		t.Fatalf("explicit off or leftover localOnly: %+v %v", got.Language, err)
+	}
 }
 
 func TestSaveConfigRoleKeysAreSeparateAndEmptyKeepsExisting(t *testing.T) {
@@ -216,18 +227,55 @@ func TestAnthropicIsRejectedForEmbeddings(t *testing.T) {
 	}
 }
 
-func TestLocalOnlyRefusesCloudRoles(t *testing.T) {
+func TestCloudProvidersAreAllowed(t *testing.T) {
 	svc := newSvc(t)
+	ctx := context.Background()
 	cfg := DefaultConfig()
-	cfg.Enabled, cfg.LocalOnly = true, true
-	cfg.Language = Role{Provider: "anthropic", Model: "x", APIKey: "k"}
-	if err := svc.SaveConfig(context.Background(), cfg); !errors.Is(err, ErrCloudRefused) {
-		t.Fatalf("err = %v", err)
-	}
-	cfg.Language = Role{Provider: "ollama", BaseURL: "http://127.0.0.1:11434", Model: "llama"}
+	cfg.Enabled = true
+	cfg.Language = Role{Provider: "anthropic", Model: "claude-x", APIKey: "k", OneAtATime: true}
 	cfg.Embedding = Role{Provider: "openai", BaseURL: "https://api.openai.com/v1", Model: "emb", APIKey: "k"}
-	if err := svc.SaveConfig(context.Background(), cfg); !errors.Is(err, ErrCloudRefused) {
-		t.Fatalf("embedding err = %v", err)
+	if err := svc.SaveConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.LoadConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Language.Provider != "anthropic" || !got.Language.OneAtATime || got.Embedding.OneAtATime {
+		t.Fatalf("saved = %+v / %+v", got.Language, got.Embedding)
+	}
+	all, _ := svc.st.GetSettings(ctx)
+	if strings.Contains(string(all[configKey]), "localOnly") {
+		t.Fatalf("wrote localOnly: %s", all[configKey])
+	}
+}
+
+func TestLeftoverLocalOnlyIsIgnored(t *testing.T) {
+	svc := newSvc(t)
+	ctx := context.Background()
+	putStored(t, svc, map[string]any{
+		"version": 2, "enabled": true, "localOnly": true,
+		"language":  map[string]any{"provider": "anthropic", "model": "claude-x", "oneAtATime": true},
+		"embedding": map[string]any{"provider": "openai", "baseUrl": "https://api.openai.com/v1", "model": "emb"},
+	}, nil)
+	cfg, err := svc.LoadConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Enabled || cfg.Language.Provider != "anthropic" || !cfg.Language.OneAtATime || cfg.Embedding.OneAtATime {
+		t.Fatalf("loaded = %+v / %+v", cfg.Language, cfg.Embedding)
+	}
+	cfg.Language.APIKey, cfg.Embedding.APIKey = "k", "k"
+	if err := svc.SaveConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := svc.st.GetSettings(ctx)
+	raw := string(all[configKey])
+	if strings.Contains(raw, "localOnly") {
+		t.Fatalf("localOnly was written back: %s", raw)
+	}
+	if !strings.Contains(raw, `"oneAtATime":true`) || !strings.Contains(raw, `"oneAtATime":false`) {
+		t.Fatalf("switches not stored: %s", raw)
 	}
 }
 

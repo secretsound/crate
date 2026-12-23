@@ -43,14 +43,12 @@ func (s *Server) putAISettings(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("%s", err.Error())
 	}
 	if err := s.ai.SaveConfig(r.Context(), next); err != nil {
-		if errors.Is(err, ai.ErrCloudRefused) {
-			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
-		}
 		return badRequest("%s", err.Error())
 	}
 	_ = s.store.Audit(r.Context(), userIDPtr(r.Context()), "ai.settings", "settings", "ai", map[string]any{
-		"enabled": next.Enabled, "localOnly": next.LocalOnly,
+		"enabled":   next.Enabled,
 		"embedding": next.Embedding.Provider, "language": next.Language.Provider,
+		"embeddingOneAtATime": next.Embedding.OneAtATime, "languageOneAtATime": next.Language.OneAtATime,
 	})
 	return s.getAISettings(w, r)
 }
@@ -83,8 +81,6 @@ func (s *Server) testAI(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		switch {
-		case errors.Is(err, ai.ErrCloudRefused):
-			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
 		case errors.Is(err, ai.ErrDisabled), errors.Is(err, ai.ErrNoLanguage):
 			return &apiError{http.StatusConflict, "ai_unavailable", err.Error()}
 		case isTestInputError(err):
@@ -102,7 +98,7 @@ func (s *Server) testAI(w http.ResponseWriter, r *http.Request) error {
 
 func isTestInputError(err error) bool {
 	m := err.Error()
-	for _, p := range []string{"choose a provider", "enter a model", "role must be", "does not create embeddings", "local-only"} {
+	for _, p := range []string{"choose a provider", "enter a model", "role must be", "does not create embeddings"} {
 		if strings.Contains(m, p) {
 			return true
 		}
@@ -297,8 +293,6 @@ func (s *Server) aiErr(err error) error {
 		return notFound("conversation")
 	case errors.Is(err, ai.ErrDisabled), errors.Is(err, ai.ErrNoEmbeddings):
 		return &apiError{http.StatusConflict, "ai_unavailable", err.Error()}
-	case errors.Is(err, ai.ErrCloudRefused):
-		return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
 	default:
 		msg := err.Error()
 		if strings.Contains(msg, "required") || strings.Contains(msg, "too long") || strings.Contains(msg, "mode must") {

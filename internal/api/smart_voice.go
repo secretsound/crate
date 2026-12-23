@@ -29,7 +29,7 @@ type voiceView struct {
 	HasKey     bool `json:"hasKey"`
 	Configured bool `json:"configured"`
 	// Blocked explains why memos would not be sent even though an endpoint
-	// is set (local-only mode with a remote address).
+	// is set.
 	Blocked string `json:"blocked,omitempty"`
 }
 

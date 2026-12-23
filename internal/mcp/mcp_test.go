@@ -17,6 +17,7 @@ import (
 	"github.com/crate-docs/crate/internal/events"
 	"github.com/crate-docs/crate/internal/ingest"
 	"github.com/crate-docs/crate/internal/jobs"
+	"github.com/crate-docs/crate/internal/pipeline"
 	"github.com/crate-docs/crate/internal/storage"
 	"github.com/crate-docs/crate/internal/store"
 )
@@ -182,6 +183,131 @@ func TestMCPUploadMetadata(t *testing.T) {
 	}
 	if docs[0].DocumentDate == nil || *docs[0].DocumentDate != "2026-02-02" || docs[0].Notes != "filed" {
 		t.Fatalf("metadata %+v", docs[0])
+	}
+}
+
+func TestMCPUploadSkipsInbox(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open(ctx, "sqlite://"+filepath.Join(dir, "crate.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	user := &store.User{Username: "ada", DisplayName: "Ada", Role: store.RoleAdmin}
+	if err := st.CreateUser(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	writeTok, _, writeHash := auth.NewAPIToken()
+	if err := st.CreateAPIToken(ctx, &store.APIToken{UserID: user.ID, Name: "write", Prefix: writeTok[:12], Scope: "write"}, writeHash); err != nil {
+		t.Fatal(err)
+	}
+	files, err := storage.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ing := ingest.New(st, files, jobs.New(st, log, 1), events.NewBroker(), log, filepath.Join(dir, "tmp"))
+	proc := pipeline.New(st, files, events.NewBroker(), pipeline.Tools{}, log, pipeline.Options{TmpDir: dir})
+	srv := httptest.NewServer(Handler(Deps{Store: st, Ingest: ing, Log: log}))
+	defer srv.Close()
+	call := func(args any) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": "upload_document", "arguments": args},
+		})
+		req, _ := http.NewRequest(http.MethodPost, srv.URL, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+writeTok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d %s", resp.StatusCode, raw)
+		}
+		return string(raw)
+	}
+	uploaded := call(map[string]any{
+		"filename": "vaccine.txt", "contentBase64": base64.StdEncoding.EncodeToString([]byte("rabies certificate")),
+		"title": "Rabies certificate",
+	})
+	if strings.Contains(uploaded, `"isError":true`) {
+		t.Fatalf("upload: %s", uploaded)
+	}
+	human, err := ing.IngestReader(ctx, strings.NewReader("flatbed scan"), "scan.txt", ingest.Options{
+		Title: "Scan", Source: "upload", OwnerID: &user.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A bearer-token POST /documents uses source api with no mcp detail.
+	// That path still belongs in the inbox.
+	apiUp, err := ing.IngestReader(ctx, strings.NewReader("token upload"), "api.txt", ingest.Options{
+		Title: "API upload", Source: "api", OwnerID: &user.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, _, total, err := st.ListDocuments(ctx, store.DocumentFilter{})
+	if err != nil || total != 3 {
+		t.Fatalf("stored %d err %v", total, err)
+	}
+	var mcpID string
+	for _, d := range docs {
+		if d.Source == "api" && d.SourceDetail == "mcp" {
+			mcpID = d.ID
+		}
+	}
+	if mcpID == "" {
+		t.Fatal("mcp document not stored")
+	}
+	// Processing is what marks an arrival for review. Create leaves the flag false.
+	for _, id := range []string{mcpID, human.ID, apiUp.ID} {
+		raw, err := json.Marshal(pipeline.Payload{DocumentID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proc.Handle(ctx, &store.Job{ID: store.NewID(), Payload: raw, Attempts: 1}); err != nil {
+			t.Fatalf("process %s: %v", id, err)
+		}
+	}
+	mcpDoc, err := st.GetDocument(ctx, mcpID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mcpDoc.NeedsReview || mcpDoc.Source != "api" || mcpDoc.SourceDetail != "mcp" {
+		t.Fatalf("mcp document %+v", mcpDoc)
+	}
+	gotHuman, err := st.GetDocument(ctx, human.ID)
+	if err != nil || !gotHuman.NeedsReview || gotHuman.Source != "upload" {
+		t.Fatalf("upload %+v err %v", gotHuman, err)
+	}
+	gotAPI, err := st.GetDocument(ctx, apiUp.ID)
+	if err != nil || !gotAPI.NeedsReview || gotAPI.SourceDetail != "" {
+		t.Fatalf("api upload %+v err %v", gotAPI, err)
+	}
+	review := true
+	inbox, _, n, err := st.ListDocuments(ctx, store.DocumentFilter{Org: store.OrgFilter{NeedsReview: &review}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("inbox count %d", n)
+	}
+	seen := map[string]bool{}
+	for _, d := range inbox {
+		seen[d.ID] = true
+	}
+	if seen[mcpID] || !seen[human.ID] || !seen[apiUp.ID] {
+		t.Fatalf("inbox ids %+v", seen)
 	}
 }
 

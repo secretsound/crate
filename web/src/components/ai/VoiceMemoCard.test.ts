@@ -48,11 +48,11 @@ describe('VoiceMemoCard', () => {
   })
 
   it('shows the on state and why sending is blocked', async () => {
-    api.get.mockResolvedValue(view({ configured: true, hasKey: true, baseUrl: 'http://x/v1', model: 'm', blocked: 'local-only mode is on' }))
+    api.get.mockResolvedValue(view({ configured: true, hasKey: true, baseUrl: 'http://x/v1', model: 'm', blocked: 'the transcription service refused this address' }))
     const w = show()
     await flushPromises()
     expect(w.get('[data-testid="voice-status"]').text()).toContain('Transcription is on')
-    expect(w.get('[data-testid="voice-blocked"]').text()).toContain('local-only')
+    expect(w.get('[data-testid="voice-blocked"]').text()).toContain('refused')
     expect((w.get('#voice-key').element as HTMLInputElement).placeholder).toContain('stored')
   })
 })

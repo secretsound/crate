@@ -357,7 +357,7 @@ func (s *Store) AssignNextASN(ctx context.Context, docID string) (int64, error) 
 // DocumentByASN returns the live document with the archive serial number.
 func (s *Store) DocumentByASN(ctx context.Context, asn int64) (*Document, error) {
 	vis := access.FromContext(ctx).DocView("d")
-	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.asn = ? AND d.deleted_at IS NULL AND `+vis.SQL, append([]any{asn}, vis.Args...)...))
+	d, err := scanDocument(ctx, s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.asn = ? AND d.deleted_at IS NULL AND `+vis.SQL, append([]any{asn}, vis.Args...)...))
 	if err != nil {
 		return nil, err
 	}

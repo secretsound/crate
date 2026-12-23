@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AppSidebar from './AppSidebar.vue'
 import TopBar from './TopBar.vue'
+import UploadQueueBanner from './UploadQueueBanner.vue'
 import MobileNav from './MobileNav.vue'
 import DropOverlay from './DropOverlay.vue'
 import CommandPalette from './CommandPalette.vue'
@@ -69,6 +70,7 @@ function onFiles(e: Event) {
     <AppSidebar v-if="!isMobile" />
     <div class="flex min-w-0 flex-1 flex-col">
       <TopBar />
+      <UploadQueueBanner />
       <main
         id="main"
         tabindex="-1"

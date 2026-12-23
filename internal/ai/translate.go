@@ -141,8 +141,8 @@ func (s *Service) TranslationAvailable(ctx context.Context) bool {
 }
 
 // StartTranslation validates the request, marks the translation pending and
-// queues the job. It returns ErrDisabled, ErrNoLanguage, ErrCloudRefused,
-// ErrExcluded, ErrNoText or ErrBadLanguage when nothing can be started.
+// queues the job. It returns ErrDisabled, ErrNoLanguage, ErrExcluded,
+// ErrNoText or ErrBadLanguage when nothing can be started.
 func (s *Service) StartTranslation(ctx context.Context, docID, lang string) (*store.Translation, error) {
 	lang, err := NormalizeLanguage(lang)
 	if err != nil {
@@ -249,8 +249,6 @@ func (s *Service) handleTranslate(ctx context.Context, job *store.Job) error {
 		msg = "AI was switched off"
 	case errors.Is(err, ErrNoLanguage):
 		msg = "no language model is configured"
-	case errors.Is(err, ErrCloudRefused):
-		msg = err.Error()
 	case errors.Is(err, ErrExcluded):
 		msg = "the document is excluded from AI"
 	case errors.Is(err, ErrNoText):
@@ -261,7 +259,7 @@ func (s *Service) handleTranslate(ctx context.Context, job *store.Job) error {
 		s.broker.Document("updated", p.DocumentID)
 	}
 	switch {
-	case errors.Is(err, ErrDisabled), errors.Is(err, ErrNoLanguage), errors.Is(err, ErrCloudRefused),
+	case errors.Is(err, ErrDisabled), errors.Is(err, ErrNoLanguage),
 		errors.Is(err, ErrExcluded), errors.Is(err, ErrNoText):
 		return nil
 	}

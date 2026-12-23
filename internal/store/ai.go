@@ -192,13 +192,25 @@ func (s *Store) ReplaceChunks(ctx context.Context, docID string, rows []ChunkRow
 	})
 }
 
-// AllChunks returns embeddings of live documents that are not excluded from AI.
+// AllChunks returns embeddings of live documents that background AI may read.
+// Sensitive documents stay out, so neighbors and matching never see them.
 // The default SQLite build ranks these in process because sqlite-vec is absent.
 func (s *Store) AllChunks(ctx context.Context) ([]ChunkRow, error) {
+	return s.loadChunks(ctx, false)
+}
+
+// AskChunks returns embeddings the acting user's own Ask may read, including
+// sensitive documents that user opted into.
+func (s *Store) AskChunks(ctx context.Context) ([]ChunkRow, error) {
+	return s.loadChunks(ctx, true)
+}
+
+func (s *Store) loadChunks(ctx context.Context, ask bool) ([]ChunkRow, error) {
 	vis := access.FromContext(ctx).DocSearch("d")
+	filter, args := chunkFilter(ctx, "d", ask)
 	rows, err := s.r.query(ctx, `SELECT c.id, c.document_id, c.page_number, c.chunk_index, c.content, c.embedding, c.dims, c.model
 		FROM document_chunks c JOIN documents d ON d.id = c.document_id
-		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND `+vis.SQL, vis.Args...)
+		WHERE d.deleted_at IS NULL AND `+filter+` AND `+vis.SQL, append(args, vis.Args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -260,11 +272,15 @@ func (e errString) Error() string { return string(e) }
 func (s *Store) searchSQLiteVec(ctx context.Context, query []byte, dims, limit int) ([]ChunkHit, error) {
 	// vec_distance_cosine is cosine distance (1 - similarity) over float32 blobs.
 	vis := access.FromContext(ctx).DocSearch("d")
+	filter, fArgs := chunkFilter(ctx, "d", true)
+	args := append([]any{query}, fArgs...)
+	args = append(args, vis.Args...)
+	args = append(args, dims, limit)
 	rows, err := s.r.query(ctx, `SELECT c.id, c.document_id, c.page_number, c.content,
 		1 - vec_distance_cosine(c.embedding, ?) AS score
 		FROM document_chunks c JOIN documents d ON d.id = c.document_id
-		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND `+vis.SQL+` AND c.dims = ?
-		ORDER BY score DESC LIMIT ?`, append(append([]any{query}, vis.Args...), dims, limit)...)
+		WHERE d.deleted_at IS NULL AND `+filter+` AND `+vis.SQL+` AND c.dims = ?
+		ORDER BY score DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -273,12 +289,16 @@ func (s *Store) searchSQLiteVec(ctx context.Context, query []byte, dims, limit i
 
 func (s *Store) searchPGVector(ctx context.Context, literal string, dims, limit int) ([]ChunkHit, error) {
 	vis := access.FromContext(ctx).DocSearch("d")
+	filter, fArgs := chunkFilter(ctx, "d", true)
+	args := append([]any{literal}, fArgs...)
+	args = append(args, vis.Args...)
+	args = append(args, dims, literal, limit)
 	rows, err := s.r.query(ctx, `SELECT c.id, c.document_id, c.page_number, c.content,
 		1 - (c.embedding_lit::vector <=> ?::vector) AS score
 		FROM document_chunks c JOIN documents d ON d.id = c.document_id
-		WHERE d.deleted_at IS NULL AND d.exclude_from_ai = FALSE AND d.sensitivity = 'normal' AND `+vis.SQL+` AND c.dims = ? AND c.embedding_lit <> ''
+		WHERE d.deleted_at IS NULL AND `+filter+` AND `+vis.SQL+` AND c.dims = ? AND c.embedding_lit <> ''
 		ORDER BY c.embedding_lit::vector <=> ?::vector
-		LIMIT ?`, append(append([]any{literal}, vis.Args...), dims, literal, limit)...)
+		LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +379,18 @@ func (s *Store) ClearAIData(ctx context.Context, docID string) error {
 	})
 }
 
+// chunkFilter is the AI read predicate. ask includes the acting user's
+// opted-in sensitive documents. Otherwise only normal, non-excluded documents.
+func chunkFilter(ctx context.Context, alias string, ask bool) (string, []any) {
+	if !ask {
+		return alias + ".exclude_from_ai = FALSE AND " + alias + ".sensitivity = 'normal'", nil
+	}
+	c := access.AICorpus(access.FromContext(ctx), alias)
+	return c.SQL, c.Args
+}
+
 // ListEmbeddableDocuments returns live documents that AI may read.
+// Sensitive documents are included only when some adult who can see them opted in.
 func (s *Store) ListEmbeddableDocuments(ctx context.Context) ([]string, error) {
 	rows, err := s.r.query(ctx, `SELECT id FROM documents WHERE deleted_at IS NULL AND exclude_from_ai = FALSE AND sensitivity = 'normal' AND status = 'ready'`)
 	if err != nil {
@@ -374,7 +405,14 @@ func (s *Store) ListEmbeddableDocuments(ctx context.Context) ([]string, error) {
 		}
 		ids = append(ids, id)
 	}
-	return ids, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	extra, err := s.sensitiveIDsForEmbed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(ids, extra...), nil
 }
 
 // --- neighbors and graph ---

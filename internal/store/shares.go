@@ -199,7 +199,7 @@ func (s *Store) ShareDocuments(ctx context.Context, l *ShareLink) ([]*Document, 
 	defer rows.Close()
 	out := []*Document{}
 	for rows.Next() {
-		d, err := scanDocument(rows)
+		d, err := scanDocument(ctx, rows)
 		if err != nil {
 			return nil, err
 		}

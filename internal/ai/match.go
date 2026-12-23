@@ -545,13 +545,13 @@ func (s *Service) matchDocument(ctx context.Context, doc *store.Document, cfg Co
 		if s.testEmb != nil {
 			run.embID = "test|" + model
 		}
-	} else if !errors.Is(err, ErrNoEmbeddings) && !errors.Is(err, ErrCloudRefused) {
+	} else if !errors.Is(err, ErrNoEmbeddings) {
 		return rep, err
 	}
 	if m.UseLanguageModel {
 		if p, _, err := s.chatter(ctx); err == nil {
 			run.lang = p
-		} else if !errors.Is(err, ErrNoLanguage) && !errors.Is(err, ErrCloudRefused) {
+		} else if !errors.Is(err, ErrNoLanguage) {
 			return rep, err
 		}
 	}
@@ -892,7 +892,7 @@ func (s *Service) handleMatch(ctx context.Context, job *store.Job) error {
 		return nil
 	}
 	if _, err := s.matchDocument(ctx, doc, cfg, false); err != nil {
-		if errors.Is(err, ErrDisabled) || errors.Is(err, ErrCloudRefused) {
+		if errors.Is(err, ErrDisabled) {
 			return nil
 		}
 		return classify(err)

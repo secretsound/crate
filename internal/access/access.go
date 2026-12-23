@@ -38,9 +38,10 @@
 //  2. the viewer owns it,
 //  3. an unexpired grant covers it (the document, its folder or a parent folder, or one of its tags).
 //
-// and its sensitivity is allowed: viewers that hide sensitive documents (teen, guest, MCP/AI clients)
-// only see "normal" documents. Secret documents are additionally excluded from search, similar
-// documents and the graph for everyone except their owner (SearchCond). Sensitive and secret
+// and its sensitivity is allowed: viewers that hide sensitive documents (teen, guest,
+// and AI clients that have not opted in) only see "normal" documents. Secret documents
+// are additionally excluded from search, similar documents and the graph for everyone
+// except their owner (SearchCond). Sensitive and secret
 // document content (preview, download, text) also needs a recent re-authentication, enforced by
 // the REST layer using Viewer.Fresh.
 //
@@ -216,8 +217,19 @@ type Viewer struct {
 	HouseholdSpaceID string
 	Grants           []Grant
 	// HideSensitive hides sensitive and secret documents even from full
-	// roles. Set for API tokens used by AI clients (MCP) and automations.
+	// roles. Set for automations and shared feeds (calendar, Home Assistant).
+	// MCP uses AIGate instead, so a token can see documents its user opted into.
 	HideSensitive bool
+	// AIGate limits an AI client (MCP) to normal documents plus the sensitive
+	// and secret documents this user opted into. It does not change the web
+	// app, where full roles can still open protected documents.
+	AIGate bool
+	// AIIncludeSensitive is the user's bulk opt-in. Default false.
+	AIIncludeSensitive bool
+	// AIDocChoice is an explicit per-document choice: true excludes the
+	// document from this user's AI, false includes it. A missing key means
+	// the user has not chosen, so the bulk setting applies.
+	AIDocChoice map[string]bool
 	// Fresh is true when the session re-authenticated recently.
 	Fresh bool
 	// ExpiresAt bounds a guest's access (zero: no bound).

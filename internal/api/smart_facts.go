@@ -213,8 +213,6 @@ func (s *Server) regenerateFacts(w http.ResponseWriter, r *http.Request) error {
 			return &apiError{http.StatusConflict, "ai_unavailable", "AI is off"}
 		case errors.Is(err, ai.ErrNoLanguage):
 			return &apiError{http.StatusConflict, "ai_unavailable", "no language model is configured"}
-		case errors.Is(err, ai.ErrCloudRefused):
-			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
 		case errors.Is(err, ai.ErrExcluded):
 			return badRequest("document is excluded from AI")
 		case errors.Is(err, ai.ErrNoText):

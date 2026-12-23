@@ -139,6 +139,38 @@ func TestOpenAIReadsReasoningWhenContentIsEmpty(t *testing.T) {
 	}
 }
 
+func TestOpenAIRetriesWhenStructuredOutputFails(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		_, hasFormat := body["response_format"]
+		if calls == 1 {
+			if !hasFormat {
+				t.Errorf("first call should request json_object")
+			}
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":{"type":"structured_output_failed","message":"model did not return valid JSON: Expecting ',' delimiter"}}`))
+			return
+		}
+		if hasFormat {
+			t.Errorf("retry should not request json_object")
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"not json","reasoning_content":"{\"summary\":\"Annual exam.\",\"facts\":[]}"}}]}`))
+	}))
+	defer srv.Close()
+	oa := OpenAI{BaseURL: srv.URL + "/v1", Model: "qwen4", Client: srv.Client()}
+	got, err := oa.Complete(context.Background(), Completion{JSON: true, Messages: []Message{{Role: "user", Content: "summarize"}}, MaxTokens: 32})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || !strings.Contains(got, "Annual exam") {
+		t.Fatalf("calls=%d got %q", calls, got)
+	}
+}
+
 func TestBuildChatPromptOmitsUnretrievedText(t *testing.T) {
 	prompt := BuildChatPrompt("what is the policy?", nil, []Excerpt{{
 		DocumentID: "a", Title: "Policy", Text: "policy number ABC-123",

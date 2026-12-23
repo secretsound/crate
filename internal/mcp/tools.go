@@ -309,6 +309,9 @@ func (d Deps) uploadDocument(ctx context.Context, req *mcpsdk.CallToolRequest, i
 	if err != nil {
 		return nil, uploadOut{}, explainMCP(err)
 	}
+	// Source detail "mcp" is how processing tells this filing from a human
+	// upload, including after a ZIP unpack or barcode split adds a suffix.
+	// Those documents stay out of the inbox (needsReview stays false).
 	doc, err := d.Ingest.IngestReader(ctx, bytes.NewReader(raw), name, ingest.Options{
 		Title: in.Title, DocumentDate: date, Notes: in.Notes, Location: in.Location,
 		FolderID: filing.FolderID, CorrespondentID: filing.CorrespondentID, DocumentTypeID: filing.DocumentTypeID,

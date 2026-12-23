@@ -1,6 +1,7 @@
 package access
 
 import (
+	"sort"
 	"strings"
 	"time"
 )
@@ -93,10 +94,92 @@ func (v *Viewer) grantConds(alias string, editOnly bool) []Cond {
 
 // sensitivityCond hides sensitive and secret documents from viewers that may not see them.
 func (v *Viewer) sensitivityCond(alias string) Cond {
+	if v != nil && v.AIGate {
+		return v.aiGateCond(alias)
+	}
 	if v.SeesProtected() {
 		return True
 	}
 	return Cond{SQL: alias + ".sensitivity = 'normal'"}
+}
+
+// aiGateCond keeps normal documents and adds protected ones this user opted into.
+func (v *Viewer) aiGateCond(alias string) Cond {
+	opt := v.sensitiveOptIn(alias)
+	if !v.Role.Full() || opt.SQL == False.SQL {
+		return Cond{SQL: alias + ".sensitivity = 'normal'"}
+	}
+	return Cond{
+		SQL:  "(" + alias + ".sensitivity = 'normal' OR (" + alias + ".sensitivity IN ('sensitive', 'secret') AND " + opt.SQL + "))",
+		Args: opt.Args,
+	}
+}
+
+// IncludesSensitiveAI reports whether this user's own AI may read a protected
+// document. Explicit exclude wins over the bulk setting. Explicit include
+// wins when the bulk setting is off. Teens, guests, and hidden viewers never do.
+func (v *Viewer) IncludesSensitiveAI(docID string) bool {
+	if v == nil || !v.Role.Full() || v.HideSensitive {
+		return false
+	}
+	if excluded, ok := v.AIDocChoice[docID]; ok {
+		return !excluded
+	}
+	return v.AIIncludeSensitive
+}
+
+// sensitiveOptIn matches protected documents this user opted into.
+// False matches nothing (bulk off and no explicit include).
+func (v *Viewer) sensitiveOptIn(alias string) Cond {
+	if v == nil || !v.Role.Full() || v.HideSensitive {
+		return False
+	}
+	var includes, excludes []string
+	for id, excluded := range v.AIDocChoice {
+		if excluded {
+			excludes = append(excludes, id)
+		} else {
+			includes = append(includes, id)
+		}
+	}
+	sort.Strings(includes)
+	sort.Strings(excludes)
+	var parts []Cond
+	if len(includes) > 0 {
+		parts = append(parts, Cond{SQL: alias + ".id IN (" + placeholders(len(includes)) + ")", Args: anyOf(includes)})
+	}
+	if v.AIIncludeSensitive {
+		if len(excludes) > 0 {
+			parts = append(parts, Cond{SQL: alias + ".id NOT IN (" + placeholders(len(excludes)) + ")", Args: anyOf(excludes)})
+		} else {
+			parts = append(parts, True)
+		}
+	}
+	if len(parts) == 0 {
+		return False
+	}
+	return or(parts)
+}
+
+// AICorpus is the document filter for one user's own AI retrieval.
+// Normal documents that are not excluded, plus protected documents that user
+// opted into. A nil viewer, a teen, a guest, or a hidden feed only gets the
+// normal documents, which is how background jobs and shared feeds stay clear
+// of sensitive text.
+func AICorpus(v *Viewer, alias string) Cond {
+	normal := Cond{SQL: alias + ".sensitivity = 'normal' AND " + alias + ".exclude_from_ai = FALSE"}
+	if v == nil || !v.SeesProtected() {
+		return normal
+	}
+	opt := v.sensitiveOptIn(alias)
+	if opt.SQL == False.SQL {
+		return normal
+	}
+	protected := Cond{
+		SQL:  "(" + alias + ".sensitivity IN ('sensitive', 'secret') AND " + opt.SQL + ")",
+		Args: opt.Args,
+	}
+	return or([]Cond{normal, protected})
 }
 
 // DocView is the predicate for "viewer may see this document". alias is the

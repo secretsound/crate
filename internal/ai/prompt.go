@@ -74,7 +74,8 @@ const suggestSystem = `You extract metadata from one document. Reply with a sing
 Use only the document text. Do not invent facts that are not supported by the text.
 Use null when a value is unknown. Dates must be YYYY-MM-DD.
 Prefer an existing sender, kind, or tag name when it matches.
-Custom field values must match the field type: text is a string, number is a number, date is YYYY-MM-DD, boolean is true or false, money is {"amount": number, "currency": "USD"}.`
+Custom field values must match the field type: text is a string, number is a number, date is YYYY-MM-DD, boolean is true or false, money is {"amount": number, "currency": "USD"}.
+Escape any double quote inside a string as \". Never write a thousands separator inside a JSON number.`
 
 // BuildSuggestPrompt asks for title, date, correspondent, tags, type, and fields.
 func BuildSuggestPrompt(filename, text string, senders, kinds, tags []string, fields []string, extra ...string) Completion {

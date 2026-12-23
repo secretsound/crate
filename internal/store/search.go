@@ -141,7 +141,7 @@ func (s *Store) collectHits(ctx context.Context, rows rowsIter, total int) ([]Se
 	var docs []*Document
 	for rows.Next() {
 		var snip string
-		d, err := scanDocument(rows, &snip)
+		d, err := scanDocument(ctx, rows, &snip)
 		if err != nil {
 			return nil, 0, err
 		}

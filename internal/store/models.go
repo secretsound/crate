@@ -28,8 +28,12 @@ type User struct {
 	// FamilyRole is owner, adult, teen or guest (see internal/access). Role
 	// is the legacy admin/member flag derived from it.
 	FamilyRole    access.Role `json:"familyRole"`
-	ActiveSpaceID *string     `json:"activeSpaceId"`
-	CreatedAt     time.Time   `json:"createdAt"`
+	ActiveSpaceID *string `json:"activeSpaceId"`
+	// AIIncludeSensitive lets this user's own AI read sensitive documents they
+	// have not explicitly excluded. Default off. Other people, teens, guests,
+	// and shared feeds are unaffected.
+	AIIncludeSensitive bool      `json:"aiIncludeSensitive,omitempty"`
+	CreatedAt          time.Time `json:"createdAt"`
 	PasswordHash  string      `json:"-"`
 	Disabled      bool        `json:"-"`
 }
@@ -103,10 +107,14 @@ type Document struct {
 	// unknown) or "" to follow the Kind default; Paper is the effective value.
 	PaperStatus string `json:"paperStatus"`
 	Paper       string `json:"paper"`
-	// NeedsReview is set on ingest and cleared when the user marks the
-	// document done in the inbox review queue.
+	// NeedsReview is set when processing finishes a document a person still
+	// needs to look at, and cleared when they mark it done in the inbox.
+	// Uploads from the built-in MCP server stay false.
 	NeedsReview bool `json:"needsReview"`
-	// ExcludeFromAI skips suggestions, embeddings, and chat context.
+	// ExcludeFromAI skips suggestions, embeddings, and chat context for the
+	// acting user. On a sensitive document this is that user's effective
+	// choice (explicit exclude, explicit include, or the bulk setting), not a
+	// household-wide switch.
 	ExcludeFromAI bool `json:"excludeFromAi"`
 	// ToCorrespondentID is the legacy addressee, which was chosen from senders.
 	// New values are stored in ToEntityID.

@@ -455,7 +455,7 @@ export interface VoiceSettings {
   language: string
   hasKey: boolean
   configured: boolean
-  /** Set when local-only mode would stop memos from being sent. */
+  /** Set when memos would not be sent even though an endpoint is configured. */
   blocked?: string
 }
 

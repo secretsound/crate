@@ -11,10 +11,10 @@ import (
 	"github.com/crate-docs/crate/internal/access"
 )
 
-const userCols = `id, username, display_name, email, role, password_hash, disabled, created_at, family_role, active_space_id`
+const userCols = `id, username, display_name, email, role, password_hash, disabled, created_at, family_role, active_space_id, ai_include_sensitive`
 
 // userColsU is userCols for queries that alias users as u.
-const userColsU = `u.id, u.username, u.display_name, u.email, u.role, u.password_hash, u.disabled, u.created_at, u.family_role, u.active_space_id`
+const userColsU = `u.id, u.username, u.display_name, u.email, u.role, u.password_hash, u.disabled, u.created_at, u.family_role, u.active_space_id, u.ai_include_sensitive`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var (
@@ -22,7 +22,7 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 		ct nullTime
 		fr string
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &fr, &u.ActiveSpaceID); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &fr, &u.ActiveSpaceID, &u.AIIncludeSensitive); err != nil {
 		return nil, mapErr(err)
 	}
 	u.CreatedAt = ct.Time
@@ -134,6 +134,8 @@ type UserPatch struct {
 	// FamilyRole sets owner, adult, teen or guest and keeps Role in sync.
 	FamilyRole *access.Role
 	Disabled   *bool
+	// AIIncludeSensitive is the personal bulk opt-in for sensitive documents.
+	AIIncludeSensitive *bool
 }
 
 // UpdateUser applies p to user id. It returns ErrConflict when the change
@@ -190,6 +192,9 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (*User, 
 		if p.Disabled != nil {
 			u.Disabled = *p.Disabled
 		}
+		if p.AIIncludeSensitive != nil {
+			u.AIIncludeSensitive = *p.AIIncludeSensitive
+		}
 		if wasAdmin && (u.Role != RoleAdmin || u.Disabled) {
 			var n int
 			if err := r.queryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = ? AND disabled = ? AND id <> ?`,
@@ -200,8 +205,8 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (*User, 
 				return fmt.Errorf("%w: last admin", ErrConflict)
 			}
 		}
-		if _, err := r.exec(ctx, `UPDATE users SET username = ?, display_name = ?, email = ?, role = ?, family_role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
-			u.Username, u.DisplayName, u.Email, string(u.Role), string(u.FamilyRole), u.Disabled, tsFor(r.d, now()), id); err != nil {
+		if _, err := r.exec(ctx, `UPDATE users SET username = ?, display_name = ?, email = ?, role = ?, family_role = ?, disabled = ?, ai_include_sensitive = ?, updated_at = ? WHERE id = ?`,
+			u.Username, u.DisplayName, u.Email, string(u.Role), string(u.FamilyRole), u.Disabled, u.AIIncludeSensitive, tsFor(r.d, now()), id); err != nil {
 			return mapErr(err)
 		}
 		out = u
@@ -235,7 +240,7 @@ func (s *Store) SessionUser(ctx context.Context, idHash string) (*User, *Session
 		sra            nullTime
 		fr, method     string
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &uct, &fr, &u.ActiveSpaceID,
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &uct, &fr, &u.ActiveSpaceID, &u.AIIncludeSensitive,
 		&sct, &sexp, &sls, &sra, &method); err != nil {
 		return nil, nil, mapErr(err)
 	}
@@ -298,7 +303,7 @@ func (s *Store) AuthenticateToken(ctx context.Context, hash string) (*User, stri
 		scope   string
 		fr      string
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &fr, &u.ActiveSpaceID, &tokenID, &scope); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.PasswordHash, &u.Disabled, &ct, &fr, &u.ActiveSpaceID, &u.AIIncludeSensitive, &tokenID, &scope); err != nil {
 		return nil, "", mapErr(err)
 	}
 	u.CreatedAt = ct.Time

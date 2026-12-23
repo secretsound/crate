@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -191,7 +192,138 @@ func extractJSON(s string) string {
 	i := strings.IndexByte(s, '{')
 	j := strings.LastIndexByte(s, '}')
 	if i >= 0 && j > i {
-		return s[i : j+1]
+		s = s[i : j+1]
+	}
+	return repairJSON(s)
+}
+
+// repairJSON fixes the JSON mistakes smaller models make inside an otherwise
+// complete object: a quote copied from the page, a missing comma, a trailing
+// comma, or a thousands separator in a number.
+func repairJSON(s string) string {
+	if json.Valid([]byte(s)) {
+		return s
+	}
+	cur := escapeLooseQuotes(s)
+	for n := 0; n < 12; n++ {
+		if json.Valid([]byte(cur)) {
+			return cur
+		}
+		next, ok := repairJSONStep(cur)
+		if !ok || next == cur {
+			break
+		}
+		cur = next
+	}
+	if json.Valid([]byte(cur)) {
+		return cur
 	}
 	return s
 }
+
+// escapeLooseQuotes turns a double quote inside a string into \", and a raw
+// line break inside a string into \n. A quote ends the string only when the
+// next non-space character is a JSON delimiter.
+func escapeLooseQuotes(s string) string {
+	rs := []rune(s)
+	var b strings.Builder
+	in := false
+	esc := false
+	for i, c := range rs {
+		if !in {
+			if c == '"' {
+				in = true
+			}
+			b.WriteRune(c)
+			continue
+		}
+		if esc {
+			b.WriteRune(c)
+			esc = false
+			continue
+		}
+		if c == '\\' {
+			b.WriteRune(c)
+			esc = true
+			continue
+		}
+		if c == '"' {
+			if quoteEndsString(rs, i+1) {
+				in = false
+				b.WriteRune(c)
+			} else {
+				b.WriteString(`\"`)
+			}
+			continue
+		}
+		if c == '\n' || c == '\r' {
+			b.WriteString(`\n`)
+			continue
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
+func quoteEndsString(rs []rune, i int) bool {
+	for i < len(rs) {
+		switch rs[i] {
+		case ' ', '\n', '\r', '\t':
+			i++
+		case ',', ':', '}', ']':
+			return true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func repairJSONStep(s string) (string, bool) {
+	var v any
+	err := json.Unmarshal([]byte(s), &v)
+	var syn *json.SyntaxError
+	if !errors.As(err, &syn) || syn.Offset < 1 {
+		return s, false
+	}
+	i := int(syn.Offset) - 1
+	if i < 0 || i > len(s) {
+		return s, false
+	}
+	msg := syn.Error()
+	if i < len(s) && (strings.Contains(msg, "after object key:value pair") || strings.Contains(msg, "after array element")) {
+		return s[:i] + "," + s[i:], true
+	}
+	if strings.Contains(msg, "looking for beginning of value") {
+		j := i - 1
+		for j >= 0 && isJSONSpace(s[j]) {
+			j--
+		}
+		if j >= 0 && s[j] == ',' {
+			return s[:j] + s[j+1:], true
+		}
+	}
+	if strings.Contains(msg, "looking for beginning of object key string") && i < len(s) && isDigit(s[i]) {
+		j := i - 1
+		for j >= 0 && isJSONSpace(s[j]) {
+			j--
+		}
+		if j > 0 && s[j] == ',' && isDigit(s[j-1]) {
+			return s[:j] + s[j+1:], true
+		}
+	}
+	if i < len(s) && s[i] == '$' {
+		end := i + 1
+		for end < len(s) && (isDigit(s[end]) || s[end] == ',' || s[end] == '.') {
+			end++
+		}
+		return s[:i] + `"` + s[i:end] + `"` + s[end:], true
+	}
+	return s, false
+}
+
+func isJSONSpace(b byte) bool {
+	return b == ' ' || b == '\n' || b == '\r' || b == '\t'
+}
+
+func isDigit(b byte) bool { return b >= '0' && b <= '9' }

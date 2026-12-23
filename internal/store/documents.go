@@ -20,7 +20,7 @@ const docCols = `d.id, d.title, d.original_filename, d.mime_type, d.size, d.page
 
 type scanner interface{ Scan(...any) error }
 
-func scanDocument(row scanner, extra ...any) (*Document, error) {
+func scanDocument(ctx context.Context, row scanner, extra ...any) (*Document, error) {
 	var (
 		d                Document
 		pageCount        *int64
@@ -49,8 +49,13 @@ func scanDocument(row scanner, extra ...any) (*Document, error) {
 	d.CreatedAt, d.UpdatedAt, d.DeletedAt = ct.Time, ut.Time, deletedT.ptr()
 	d.HasArchive = d.ArchiveKey != nil && *d.ArchiveKey != ""
 	d.Sensitivity, _ = access.ParseSensitivity(sens)
-	// Sensitive and secret documents are excluded from AI like an explicit exclude.
-	d.ExcludeFromAI = rawExclude || d.Sensitivity.Protected()
+	// Normal documents use the stored switch. Sensitive and secret documents
+	// stay out of AI unless the acting user opted in. With no viewer (jobs,
+	// shared feeds) they stay excluded.
+	d.ExcludeFromAI = rawExclude
+	if d.Sensitivity.Protected() {
+		d.ExcludeFromAI = !access.FromContext(ctx).IncludesSensitiveAI(d.ID)
+	}
 	d.TagIDs = []string{}
 	d.PersonIDs = []string{}
 	d.EntityIDs = d.PersonIDs
@@ -97,7 +102,7 @@ func (s *Store) CreateDocument(ctx context.Context, d *Document) error {
 // GetDocument returns a document (including trashed ones) with its tag IDs.
 func (s *Store) GetDocument(ctx context.Context, id string) (*Document, error) {
 	vis := access.FromContext(ctx).DocView("d")
-	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND `+vis.SQL, append([]any{id}, vis.Args...)...))
+	d, err := scanDocument(ctx, s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND `+vis.SQL, append([]any{id}, vis.Args...)...))
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +115,7 @@ func (s *Store) GetDocument(ctx context.Context, id string) (*Document, error) {
 // FindByChecksum returns a live (non-trashed) document with the checksum.
 func (s *Store) FindByChecksum(ctx context.Context, checksum string) (*Document, error) {
 	vis := access.FromContext(ctx).DocView("d")
-	d, err := scanDocument(s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d
+	d, err := scanDocument(ctx, s.r.queryRow(ctx, `SELECT `+docCols+` FROM documents d
 		WHERE d.checksum = ? AND d.deleted_at IS NULL AND `+vis.SQL+` ORDER BY d.created_at LIMIT 1`, append([]any{checksum}, vis.Args...)...))
 	if err != nil {
 		return nil, err
@@ -349,7 +354,7 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]*Documen
 	)
 	for rows.Next() {
 		var key any
-		d, err := scanDocument(rows, &key)
+		d, err := scanDocument(ctx, rows, &key)
 		if err != nil {
 			return nil, "", 0, err
 		}
@@ -395,7 +400,7 @@ func (s *Store) ListTrash(ctx context.Context) ([]*Document, error) {
 	defer rows.Close()
 	docs := []*Document{}
 	for rows.Next() {
-		d, err := scanDocument(rows)
+		d, err := scanDocument(ctx, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -719,7 +724,7 @@ func (s *Store) PurgeDocument(ctx context.Context, id string) (*Document, error)
 	err := s.tx(ctx, func(r runner) error {
 		var err error
 		edit := access.FromContext(ctx).DocEdit("d")
-		d, err = scanDocument(r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND d.deleted_at IS NOT NULL AND `+edit.SQL, append([]any{id}, edit.Args...)...))
+		d, err = scanDocument(ctx, r.queryRow(ctx, `SELECT `+docCols+` FROM documents d WHERE d.id = ? AND d.deleted_at IS NOT NULL AND `+edit.SQL, append([]any{id}, edit.Args...)...))
 		if err != nil {
 			return err
 		}

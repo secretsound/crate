@@ -96,8 +96,6 @@ func (s *Server) startTranslation(w http.ResponseWriter, r *http.Request) error 
 			return &apiError{http.StatusConflict, "ai_unavailable", "AI is off"}
 		case errors.Is(err, ai.ErrNoLanguage):
 			return &apiError{http.StatusConflict, "ai_unavailable", "no language model is configured"}
-		case errors.Is(err, ai.ErrCloudRefused):
-			return &apiError{http.StatusConflict, "cloud_refused", err.Error()}
 		case errors.Is(err, ai.ErrNoText):
 			return &apiError{http.StatusConflict, "no_text", "the document has no text to translate yet"}
 		case errors.Is(err, store.ErrNotFound):

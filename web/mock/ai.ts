@@ -18,16 +18,15 @@ const pending = new Map<string, Suggestion[]>()
 const chats = new Map<string, { id: string; title: string; messages: { id: string; role: string; content: string; citations: unknown[]; createdAt: string }[] }>()
 
 type Provider = '' | 'ollama' | 'openai' | 'anthropic'
-type Role = { provider: Provider; baseUrl: string; model: string; hasKey: boolean; apiKey?: string }
+type Role = { provider: Provider; baseUrl: string; model: string; hasKey: boolean; apiKey?: string; oneAtATime: boolean }
 
 function freshRole(): Role {
-  return { provider: '', baseUrl: '', model: '', hasKey: false }
+  return { provider: '', baseUrl: '', model: '', hasKey: false, oneAtATime: false }
 }
 
 function freshConfig() {
   return {
     enabled: false,
-    localOnly: false,
     neighborK: 8,
     embedding: freshRole(),
     language: freshRole(),
@@ -78,15 +77,13 @@ export function registerAIRoutes(
     const merge = (cur: Role, next: Role | undefined, embed: boolean): Role => {
       if (!next) return cur
       if (embed && next.provider === 'anthropic') throw h.bad('anthropic does not create embeddings')
-      if (body.localOnly && (next.provider === 'anthropic' || (next.provider === 'openai' && !isLocal(next.baseUrl)))) {
-        throw h.bad('local-only mode refuses cloud providers')
-      }
       const samePlace = cur.provider === next.provider
       return {
         provider: next.provider || '',
         baseUrl: next.baseUrl ?? '',
         model: next.model ?? '',
         hasKey: next.apiKey ? true : samePlace && cur.hasKey,
+        oneAtATime: next.oneAtATime ?? cur.oneAtATime,
       }
     }
     const matching = { ...aiConfig.matching, ...(body.matching ?? {}) }
@@ -94,7 +91,6 @@ export function registerAIRoutes(
     aiConfig = {
       ...aiConfig,
       enabled: !!body.enabled,
-      localOnly: !!body.localOnly,
       neighborK: body.neighborK || 8,
       embedding: merge(aiConfig.embedding, body.embedding, true),
       language: merge(aiConfig.language, body.language, false),
@@ -205,9 +201,19 @@ export function registerAIRoutes(
     const conv = chats.get(id)!
     const now = new Date().toISOString()
     conv.messages.push({ id: `m_${conv.messages.length}`, role: 'user', content: message, citations: [], createdAt: now })
-    const first = db.docs.find((d) => !d.deletedAt && !d.excludeFromAi)
-    const citations = first ? [{ documentId: first.id, page: 1, snippet: first.title, title: first.title }] : []
-    const answer = first ? `From “${first.title}”.` : 'I cannot tell from the archive.'
+    const docs = db.docs.filter((d) => !d.deletedAt && !d.excludeFromAi).slice(0, 2)
+    const wall = 'Weight: 12.3 pounds. Temp: 100.3. Heart rate 200 bpm. Coat clean, no lesions. '
+    const citations = docs.map((d, i) => ({
+      documentId: d.id,
+      page: i + 1,
+      title: d.title,
+      snippet: `${d.title}. ${wall.repeat(6)}`,
+    }))
+    const answer = docs.length
+      ? [`**${docs[0]!.title}** is the closest record [1].`, '', `- **Detail:** taken from that document [1]`, docs[1] ? `- **Also:** ${docs[1].title} [2]` : '']
+          .filter(Boolean)
+          .join('\n')
+      : 'I cannot tell from the archive.'
     conv.messages.push({ id: `m_${conv.messages.length}`, role: 'assistant', content: answer, citations, createdAt: now })
     return h.json({ conversationId: id, answer, citations })
   })
@@ -218,12 +224,3 @@ export function registerAIRoutes(
   })
 }
 
-function isLocal(raw: string | undefined): boolean {
-  if (!raw) return false
-  try {
-    const host = new URL(raw).hostname
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local')
-  } catch {
-    return false
-  }
-}

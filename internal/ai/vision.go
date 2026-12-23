@@ -205,8 +205,8 @@ If a word is illegible write [illegible]. If the image has no text reply with an
 Reply with the transcription only.`
 
 // VisionReady reports why page images cannot go to the language model, or
-// nil when they can: AI is on, a language model is set, and it is allowed by
-// the local-only switch.
+// nil when they can: AI is on and a language model is set. Vision OCR uses
+// the assistant model, so it waits on that role's slot when the switch is on.
 func (s *Service) VisionReady(ctx context.Context) error {
 	_, _, err := s.chatter(ctx)
 	return err
@@ -234,18 +234,9 @@ func (s *Service) VisionOCR(ctx context.Context, img []byte, mime, languages str
 	return strings.TrimSpace(out), nil
 }
 
-// AllowRemote reports why a document may not be sent to url: with local-only
-// on, only local addresses are allowed.
-func (s *Service) AllowRemote(ctx context.Context, url string) error {
-	cfg, err := s.LoadConfig(ctx)
-	if err != nil {
-		return err
-	}
-	if cfg.LocalOnly && !IsLocalURL(url) {
-		return errors.New("local-only mode is on and the OCR endpoint is not a local address")
-	}
-	return nil
-}
+// AllowRemote reports whether a document may be sent to url. The address the
+// administrator configured is allowed.
+func (s *Service) AllowRemote(context.Context, string) error { return nil }
 
 // SealSecret encrypts a secret for storage in settings.
 func (s *Service) SealSecret(plain string) (json.RawMessage, error) { return s.seal(plain) }

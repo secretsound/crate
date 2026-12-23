@@ -279,7 +279,7 @@ func (s *Store) GetDocumentsByIDs(ctx context.Context, ids []string) ([]*Documen
 	defer rows.Close()
 	docs := []*Document{}
 	for rows.Next() {
-		d, err := scanDocument(rows)
+		d, err := scanDocument(ctx, rows)
 		if err != nil {
 			return nil, err
 		}
